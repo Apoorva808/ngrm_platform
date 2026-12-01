@@ -233,7 +233,11 @@
     el.innerHTML = '<svg viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r="' + r + '" fill="none" stroke="var(--surface-subtle)" stroke-width="12"/><circle cx="75" cy="75" r="' + r + '" fill="none" stroke="var(--mint)" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"/></svg><div class="val"><b>' + f1(value) + '</b><span>out of 100</span></div>';
     el.setAttribute('role', 'img'); el.setAttribute('aria-label', 'Readiness score ' + f1(value) + ' out of 100');
   }
-  function showError(el, e) { el.innerHTML = '<div class="error-box">' + esc(e.message || 'Something went wrong.') + '</div>'; }
+  function showError(el, e) {
+    // Not an error: a new student has not told GRM their programme and role yet. Point them to where they start.
+    if (e && e.status === 404 && /on My score first/.test(e.message || '')) { el.innerHTML = '<div class="note info"><span>' + esc(e.message) + ' <a href="readiness-index.html">Go to My score</a></span></div>'; return; }
+    el.innerHTML = '<div class="error-box">' + esc((e && e.message) || 'Something went wrong.') + '</div>';
+  }
 
   // Typed boxes. Nothing on the site drops down: every answer is typed into a plain box, and the words the box
   // understands are shown as ordinary text beside it.
@@ -336,6 +340,7 @@
     }
     input.addEventListener('input', function () { var o = opts(); if (o.length > 6) note.textContent = words(o, input.value); });
     sel.typedBlank = function () { return !bound && !sel.disabled && input.offsetParent !== null && isBlank(); };
+    sel.typedCommit = function () { if (!bound && input.value.trim()) commit(); };
     sel.typedAsk = function () { note.hidden = false; note.textContent = 'Type your answer here first. ' + words(opts(), ''); input.focus(); };
     input.addEventListener('change', function () { setTimeout(commit, 220); });
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
@@ -365,6 +370,8 @@
     $$('select').forEach(typePick);
     // A form cannot be sent while one of its typed boxes is still empty: nothing is ever assumed for the person.
     document.addEventListener('submit', function (e) {
+      // Someone who types an answer and presses the button straight away has answered: take what they typed first.
+      $$('select[data-typed]', e.target).forEach(function (s) { if (s.typedCommit) s.typedCommit(); });
       var empty = $$('select[data-typed]', e.target).filter(function (s) { return s.typedBlank && s.typedBlank(); })[0];
       if (empty) { e.preventDefault(); e.stopImmediatePropagation(); empty.typedAsk(); }
     }, true);

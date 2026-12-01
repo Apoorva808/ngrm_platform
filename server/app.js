@@ -1337,8 +1337,10 @@ function createApp(db, opts = {}) {
   const isMentee = (mentorId, studentId) => !!h.get('SELECT 1 FROM mentor_links WHERE mentor_id = ? AND student_id = ?', mentorId, studentId);
   app.get('/api/mentor/mentees', need('mentor'), (req, res) => {
     const rows = h.all('SELECT u.id, u.name FROM mentor_links m JOIN users u ON u.id = m.student_id WHERE m.mentor_id = ? ORDER BY u.name', req.user.id);
-    const out = rows.filter((r) => hasConsent(r.id, 'profile')).map((r) => {
-      const c = computeFor(r.id); if (!c) return null;
+    // Students who have not started are listed by name only, with what is missing, so their mentor can follow up.
+    const out = rows.map((r) => {
+      if (!hasConsent(r.id, 'profile')) return { id: r.id, name: r.name, notStarted: 'consent' };
+      const c = computeFor(r.id); if (!c) return { id: r.id, name: r.name, notStarted: 'profile' };
       return { id: r.id, name: r.name, programme: c.p.prog, year: c.p.year, role: c.p.role, index: c.result.index, band: D.band(c.result.index),
         fit: D.pathNote(c.p).label, inWords: { ...inWords(c.row), steps: ownSteps(r.id) }, cgpa: c.p.cgpa, cgpaConfirmed: c.p.cgpaConfirmed, class12: c.p.class12, class12Confirmed: c.p.class12Confirmed, skills: c.p.skills, skillsRated: c.p.skillsRated, skillsVerified: c.p.skillsVerified, transversal: c.p.transversal, transversalVerified: c.p.transversalVerified, otherRoles: c.p.otherRoles.map((k) => D.ROLES[k].label), confirmedIndex: c.result.confirmedIndex };
     }).filter(Boolean);

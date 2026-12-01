@@ -15,8 +15,9 @@ Requires Node.js 22.13 or newer (tested on 22.13, 22.23 and 24). Nothing else is
 npm install
 cp .env.example .env      # demo settings are already on
 npm start                 # http://localhost:3000
-npm test                  # 97 tests
+npm test                  # 99 tests
 npm run walkthrough       # browser check of every page (needs Playwright; see test/browser/walkthrough.js)
+npm run day-one           # a real pilot's first day on an empty database in live mode (needs Playwright)
 npm run seed              # wipe and reload the sample data
 ```
 
@@ -184,9 +185,10 @@ Set from the advisers' review in November 2026. Eight parts, weights out of 100:
 
 ## Quality checks done
 
-- 97 automated tests (`npm test`) covering scoring, sign-in limits, access between roles, consent, small-group protection, introductions, assessments, admin tools, data rights, and the AI wording path (with a stand-in for Google's service).
+- 99 automated tests (`npm test`) covering scoring, sign-in limits, access between roles, consent, small-group protection, introductions, assessments, admin tools, data rights, and the AI wording path (with a stand-in for Google's service).
 - The tests pass on Node 22.13, 22.23 and 24. Node 22.12 and older cannot run the built-in database, and the server says so.
 - A browser walk-through of every page for all six roles, signed out, and the new guardian and password pages, at desktop and phone widths (`npm run walkthrough`): no page errors, no console errors, no server errors, no page wider than the screen, and no WCAG 2.1 AA violations found by axe-core. It also walks the under-18 path end to end: sign-up, guardian link, guardian confirms on another phone, student starts.
+- A first-day check in live mode on an empty database (`npm run day-one`): no sample data or demo accounts appear; the first admin signs in with `ADMIN_PASSWORD` and must change it; adds a college, a mentor and a student; the student and mentor sign in on phones with their temporary passwords, choose their own, and the student gives consent and reaches the start form; the mentor sees the student; the admin sees the college in pilot progress and makes a backup.
 - An automated accessibility scan (axe-core, WCAG 2.1 AA) of every page in normal and high-contrast mode: no violations. Keyboard-only use works.
 - Speed with 20,000 extra students: every page answers in under 0.2 seconds.
 - The Postgres scripts were applied to Postgres 16 and their access rules tested role by role.

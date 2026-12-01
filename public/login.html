@@ -50,7 +50,9 @@
   var next = new URLSearchParams(location.search).get('next');
   var ROLE = { student: 'Student', mentor: 'Faculty mentor', college_admin: 'College placement cell', employer: 'Employer', researcher: 'Researcher', admin: 'Admin' };
   function go(user) { location.href = next && /^[a-z-]+\.html$/.test(next) ? next : N.HOME[user.role]; }
-  N.boot('login').then(function (ctx) {
+  // Pressing Enter before the settings arrive (slow connections) waits for them instead of asking for a code that is switched off.
+  var booted = N.boot('login');
+  booted.then(function (ctx) {
     if (ctx.me) return go(ctx.me);
     $('#newHere').hidden = !ctx.meta.signUp;
     codes = !!ctx.meta.emailCodes;
@@ -70,6 +72,9 @@
   function err(m) { var e = $('#err'); e.hidden = !m; e.textContent = m || ''; }
   $('#emailForm').addEventListener('submit', function (e) {
     e.preventDefault(); err('');
+    booted.then(requestCode);
+  });
+  function requestCode() {
     if (!codes) { $('#password').focus(); return; }
     var email = $('#email').value.trim();
     N.api('POST', '/api/auth/request-code', { email: email }).then(function (r) {
@@ -77,7 +82,7 @@
       $('#sentTo').textContent = 'If ' + email + ' has an GRM account, a code is on its way. It expires in 10 minutes.' + (r.devCode ? ' (Development code: ' + r.devCode + ')' : '') + (r.devNote ? ' (Development note: ' + r.devNote + ')' : '');
       $('#code').focus();
     }).catch(function (x) { err(x.message); });
-  });
+  }
   $('#codeForm').addEventListener('submit', function (e) {
     e.preventDefault(); err('');
     N.api('POST', '/api/auth/verify', { email: $('#email').value.trim(), code: $('#code').value.trim() }).then(function (r) { go(r.user); }).catch(function (x) { err(x.message); });

@@ -1593,3 +1593,21 @@ test('feedback from the Help page reaches the admin; pilot figures and their spr
   assert.equal(r.status, 401);
   assert.equal((await st('GET', '/api/admin/pilot')).status, 403);
 });
+
+test('a mentor sees their students who have not started, by name only', async () => {
+  const admin = await as('admin@demo.grm.in');
+  const college = h.get("SELECT i.name FROM users u JOIN institutions i ON i.id = u.institution_id WHERE u.email = 'kavya@demo.grm.in'").name;
+  const r = await admin('POST', '/api/admin/users', { rows: [{ name: 'Not Started Yet', email: 'not.started@example.in', role: 'student', org: college, mentorEmail: 'kavya@demo.grm.in' }] });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const row = (await (await as('kavya@demo.grm.in'))('GET', '/api/mentor/mentees')).body.find((m) => m.name === 'Not Started Yet');
+  assert.deepEqual(Object.keys(row).sort(), ['id', 'name', 'notStarted']);
+  assert.equal(row.notStarted, 'consent');
+});
+
+test('passwords: a long passphrase may contain a common word; short variations of one may not', async () => {
+  const admin = await as('admin@demo.grm.in');
+  for (const [pw, ok] of [['my student days in Mysuru', true], ['Admin@2026#xyz', false], ['Bengaluru@2026', false], ['password123456', false]]) {
+    const r = await admin('POST', '/api/me/password', { password: pw });
+    assert.equal(r.status === 200, ok, pw + ': ' + JSON.stringify(r.body));
+  }
+});

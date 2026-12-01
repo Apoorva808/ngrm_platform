@@ -64,7 +64,7 @@
         '<section><h2>Verified evidence</h2>' + (r.evidence.length ? Object.keys(ev).map(function (t) { return '<p style="margin:0.3rem 0 0"><b>' + esc(t) + ':</b> ' + ev[t].map(function (e) { return esc(e.title) + (e.on ? ' (' + esc(e.on.slice(0, 7)) + ')' : ''); }).join('; ') + '</p>'; }).join('') : '<p class="muted" style="margin:0">Nothing verified yet.</p>') +
           (r.waiting ? '<p class="small muted" style="margin:0.3rem 0 0">' + r.waiting + ' more item' + (r.waiting === 1 ? ' is' : 's are') + ' waiting for a mentor to check.</p>' : '') + '</section>' +
         '<p class="small muted" style="margin:0;border-top:1px solid var(--border);padding-top:0.6rem">Generated on ' + d + ' by GRM, an independent student-founded platform, not a government service. Shared by the student. To check it, ask the student’s placement cell.</p>';
-    }).catch(function (e) { N.showError($('#sheet'), e); });
+    }).catch(function (e) { $('#printBtn').hidden = true; N.showError($('#sheet'), e); });
   });
   $('#printBtn').addEventListener('click', function () { window.print(); });
 })();

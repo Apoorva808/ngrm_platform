@@ -124,7 +124,9 @@ function makeAuth(h, { audit, sendCode }) {
     if (new Set(pw).size < 5) return 'Use more varied characters.';
     // Refuse the passwords attackers try first: common words with digits tacked on, keyboard runs, and the site's own name.
     const low = pw.toLowerCase(), core = low.replace(/[^a-z]/g, '');
-    if (COMMON.some((w) => core === w || low.includes(w)) || /^\d+$/.test(pw) || /(0123|1234|2345|3456|4567|5678|6789|abcd|qwer|asdf|zxcv)/.test(low) && core.length < 8)
+    // A common word inside a longer passphrase is fine; what is left once those words are taken out has to be substantial.
+    const rest = COMMON.reduce((t, w) => t.split(w).join(''), core);
+    if (COMMON.includes(core) || (rest !== core && rest.length < 8) || /^\d+$/.test(pw) || /(0123|1234|2345|3456|4567|5678|6789|abcd|qwer|asdf|zxcv)/.test(low) && core.length < 8)
       return 'That password is too easy to guess. Try three or four unrelated words.';
     const local = String(email || '').split('@')[0].toLowerCase();
     if (local.length >= 4 && low.includes(local)) return 'Do not use your email name in the password.';
