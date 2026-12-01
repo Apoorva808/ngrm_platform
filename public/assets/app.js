@@ -57,7 +57,7 @@
 
   function chrome(page, me, meta) {
     var demo = !meta || meta.demoMode;
-    var links = [['index.html', 'Home', 'home']].concat(me ? NAV[me.role] || [] : [['login.html', 'Sign in', 'login']]);
+    var links = [['index.html', 'Home', 'home']].concat(me ? NAV[me.role] || [] : [['login.html', 'Sign in', 'login']]).concat([['help.html', 'Help', 'help']]);
     var top = document.createElement('div');
     top.innerHTML =
       '<a class="skip-link" href="#main" id="skipLink">Skip to main content</a>' +
@@ -78,7 +78,7 @@
     if (banner && main && banner.parentNode !== main) main.insertBefore(banner, main.firstChild);
     var foot = document.createElement('footer'); foot.className = 'site-footer';
     foot.innerHTML = '<div class="container"><div><p><b>GRM · Graduate Readiness Mission</b></p><p class="muted">Built by Team NAVDRISHTI. An independent, student-founded project. Not a government service.</p></div>' +
-      '<div><p class="muted">' + (demo ? 'Pilot. All people, colleges, employers and figures are sample data. ' : 'Pilot. ') + 'Scoring formula ' + esc(meta ? meta.formulaVersion : 'v0.1') + '. Designed for the Digital Personal Data Protection Act, 2023. <a href="privacy.html">Privacy notice</a></p></div></div>';
+      '<div><p class="muted">' + (demo ? 'Pilot. All people, colleges, employers and figures are sample data. ' : 'Pilot. ') + 'Scoring formula ' + esc(meta ? meta.formulaVersion : 'v0.1') + '. Designed for the Digital Personal Data Protection Act, 2023. <a href="privacy.html">Privacy notice</a> · <a href="help.html">Help and feedback</a></p></div></div>';
     document.body.appendChild(foot);
     var t = document.createElement('div'); t.id = 'toasts'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); document.body.appendChild(t);
 
@@ -127,30 +127,105 @@
       });
   }
 
-  /** Consent panel for students: per purpose, with a guardian path for under-18s. */
+  /** Consent panel for students: per purpose. Under 18, a parent or guardian confirms through a link (or a signed paper form). */
   function consentPanel(el, meta, current, opts) {
     opts = opts || {};
     var keys = opts.keys || Object.keys(meta.consentPurposes);
+    var g = current && current.guardian, own = (current && current.own) || current || {};
     el.innerHTML = '<form class="card" id="consentForm" novalidate style="display:grid;gap:0.85rem">' +
       '<header><h2>' + esc(opts.title || 'Before you start: your consent') + '</h2><span class="small muted">You can change any of these later</span></header>' +
       '<p class="muted">' + esc(opts.intro || 'GRM only stores what you agree to here. The first box is needed to use GRM; the others are optional.') + '</p>' +
-      '<fieldset><legend class="small">Are you 18 or older?</legend><div style="display:flex;gap:1.25rem;flex-wrap:wrap"><label class="check"><input type="radio" name="adult" id="adult-y" value="y" checked> Yes</label><label class="check"><input type="radio" name="adult" id="adult-n" value="n"> No</label></div></fieldset>' +
-      '<div class="field" id="guardianBox" hidden><label for="g-name">Parent or guardian’s name</label><input type="text" id="g-name"><label class="check" style="margin-top:0.4rem"><input type="checkbox" id="g-ok"> <span>My parent or guardian has read this and agrees (needed under the DPDP Act for anyone under 18)</span></label></div>' +
-      keys.map(function (k) { return '<label class="check"><input type="checkbox" id="c-' + k + '"' + (current && current[k] ? ' checked' : '') + '> <span>' + esc(meta.consentPurposes[k]) + (k === 'profile' ? ' <b>(needed)</b>' : '') + '</span></label>'; }).join('') +
-      '<p class="small">Before you choose, read the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a>: what is collected, who sees it, and how to take it back.</p><p class="small" id="consentErr" style="color:var(--danger)" hidden></p><div><button class="btn btn-primary" type="submit">' + esc(opts.button || 'Save my choices') + '</button></div></form>';
-    // Keep a recorded under-18 status and guardian, so updating consent later does not quietly mark the student as an adult.
-    if (current && current.isAdult === false) { $('#adult-n', el).checked = true; $('#guardianBox', el).hidden = false; $('#g-name', el).value = current.guardianName || ''; }
-    $$('input[name=adult]', el).forEach(function (r) { r.addEventListener('change', function () { $('#guardianBox', el).hidden = $('#adult-y', el).checked; }); });
+      '<fieldset><legend class="small">Are you 18 or older?</legend><div style="display:flex;gap:1.25rem;flex-wrap:wrap"><label class="check"><input type="radio" name="adult" id="adult-y" value="y" checked> Yes</label><label class="check"><input type="radio" name="adult" id="adult-n" value="n"> No, I am under 18</label></div></fieldset>' +
+      '<div id="guardianBox" hidden style="display:grid;gap:0.6rem">' +
+        '<p class="note info" style="margin:0">Under 18, the law needs your parent or guardian to agree before GRM stores anything about you. You choose below; we then give you a link to send them. Nothing takes effect until they confirm.</p>' +
+        '<div id="gStatus"></div>' +
+        '<div class="grid-2" style="gap:0.6rem"><div class="field"><label for="g-name">Parent or guardian’s full name</label><input type="text" id="g-name" autocomplete="off"></div>' +
+        '<div class="field"><label for="g-rel">How are they related to you?</label><input type="text" id="g-rel" placeholder="Mother, father, guardian…" autocomplete="off"></div></div>' +
+        '<div class="field"><label for="g-email">Their email <span class="muted">(optional)</span></label><input type="email" id="g-email" autocomplete="off"><span class="small muted">' + (meta.emailOn ? 'We email them the link. You also get the link to send on WhatsApp or SMS.' : 'You get a link to send them on WhatsApp, SMS or email.') + ' Or they can sign the <a href="guardian-form.html" target="_blank" rel="noopener">paper form</a> and you give it to your college mentor.</span></div>' +
+      '</div>' +
+      keys.map(function (k) { return '<label class="check"><input type="checkbox" id="c-' + k + '"' + (own[k] ? ' checked' : '') + '> <span>' + esc(meta.consentPurposes[k]) + (k === 'profile' ? ' <b>(needed)</b>' : '') + '</span></label>'; }).join('') +
+      '<p class="small">Before you choose, read the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a>: what is collected, who sees it, and how to take it back.</p><p class="small" id="consentErr" style="color:var(--danger)" hidden></p><div><button class="btn btn-primary" type="submit" id="consentSave">' + esc(opts.button || 'Save my choices') + '</button></div>' +
+      '<div id="gLink" hidden></div></form>';
+    function minor() { return $('#adult-n', el).checked; }
+    function setMinor() { $('#guardianBox', el).hidden = !minor(); $('#consentSave', el).textContent = minor() ? 'Save and get the link for my guardian' : (opts.button || 'Save my choices'); }
+    function statusHtml(g) {
+      if (!g || g.status === 'none') return '';
+      var allowedTxt = (g.allowed || []).length ? g.allowed.map(function (k) { return meta.consentPurposes[k] ? '“' + meta.consentPurposes[k].split(/[.:(]/)[0] + '”' : k; }).join(', ') : 'nothing';
+      if (g.status === 'confirmed') {
+        var extra = keys.filter(function (k) { return own[k] && (g.allowed || []).indexOf(k) < 0; });
+        return '<div class="note success" style="margin:0"><span><b>Confirmed by ' + esc(g.name) + (g.relationship ? ' (' + esc(g.relationship) + ')' : '') + '</b>' + (g.method === 'paper' ? ' on a signed paper form' : '') + '. They allowed: ' + esc(allowedTxt) + '.' +
+          (extra.length ? ' Some of your choices are not allowed yet; save to send them a new link.' : '') + '</span></div>';
+      }
+      return '<div class="note warning" style="margin:0"><span><b>Waiting for ' + esc(g.name) + ' to confirm.</b> ' + (g.emailedTo ? 'We emailed ' + esc(g.emailedTo) + '. ' : '') + 'Lost the link? Save again to make a new one; the old one stops working.</span></div>';
+    }
+    function showLink(r) {
+      var box = $('#gLink', el), msg = 'Please read this and give your consent for me to use GRM: ' + r.link;
+      box.hidden = false;
+      box.innerHTML = '<div class="note info" style="display:grid;gap:0.5rem;margin:0"><b>Send this link to your parent or guardian</b>' +
+        '<div style="display:flex;gap:0.4rem;flex-wrap:wrap"><input type="text" readonly id="gLinkText" value="' + esc(r.link) + '" style="flex:1;min-width:12rem" aria-label="Link for your guardian">' +
+        '<button class="btn btn-secondary btn-sm" type="button" id="gCopy">Copy</button>' +
+        '<a class="btn btn-secondary btn-sm" href="https://wa.me/?text=' + encodeURIComponent(msg) + '" target="_blank" rel="noopener">Send on WhatsApp</a></div>' +
+        '<span class="small">' + (r.emailed ? 'We have also emailed it to them. ' : '') + 'It works for ' + r.expiresInDays + ' days. When they confirm, come back to this page and start.</span></div>';
+      $('#gCopy', el).addEventListener('click', function () {
+        var t = $('#gLinkText', el);
+        try { navigator.clipboard.writeText(t.value).then(function () { toast('Link copied.'); }, function () { t.select(); }); } catch (e) { t.select(); }
+      });
+      box.scrollIntoView({ block: 'nearest' });
+    }
+    if (current && current.isAdult === false) {
+      $('#adult-n', el).checked = true;
+      $('#g-name', el).value = (g && g.name) || current.guardianName || ''; $('#g-rel', el).value = (g && g.relationship) || '';
+      $('#gStatus', el).innerHTML = statusHtml(g);
+    }
+    setMinor();
+    $$('input[name=adult]', el).forEach(function (r) { r.addEventListener('change', setMinor); });
     $('#consentForm', el).addEventListener('submit', function (e) {
       e.preventDefault();
       var purposes = {}; keys.forEach(function (k) { purposes[k] = $('#c-' + k, el).checked; });
-      var adult = $('#adult-y', el).checked, err = $('#consentErr', el);
+      var adult = !minor(), err = $('#consentErr', el), gName = $('#g-name', el).value.trim(), gRel = $('#g-rel', el).value.trim(), gEmail = $('#g-email', el).value.trim();
       if (opts.requireProfile && !purposes.profile) { err.hidden = false; err.textContent = 'Tick the first box to use GRM. Everything else is optional.'; return; }
-      if (!adult && !$('#g-ok', el).checked) { err.hidden = false; err.textContent = 'Under 18: your parent or guardian needs to agree. Add their name and tick the box.'; return; }
-      api('POST', '/api/me/consents', { purposes: purposes, isAdult: adult, guardianName: $('#g-name', el).value })
-        .then(function (c) { err.hidden = true; toast('Your choices are saved.'); if (opts.onDone) opts.onDone(c); })
+      if (!adult && (gName.length < 2 || !gRel)) { err.hidden = false; err.textContent = 'Under 18: add your parent or guardian’s name and how they are related to you.'; return; }
+      api('POST', '/api/me/consents', { purposes: purposes, isAdult: adult, guardianName: gName })
+        .then(function (c) {
+          err.hidden = true;
+          if (adult) { toast('Your choices are saved.'); if (opts.onDone) opts.onDone(c); return; }
+          var gg = c.guardian || {}, needs = keys.some(function (k) { return purposes[k] && (gg.allowed || []).indexOf(k) < 0; });
+          if (gg.status === 'confirmed' && !needs) { toast('Your choices are saved.'); if (opts.onDone) opts.onDone(c); return; }
+          return api('POST', '/api/me/guardian', { name: gName, relationship: gRel, email: gEmail }).then(function (r) {
+            current = r.consents; $('#gStatus', el).innerHTML = statusHtml(r.consents.guardian); showLink(r); toast('Saved. Now send the link to your guardian.');
+            if (opts.onGuardian) opts.onGuardian(r.consents);
+          });
+        })
         .catch(function (x) { err.hidden = false; err.textContent = x.message; });
     });
+  }
+
+  /** For college mentors and admins: under-18 students still waiting for a guardian, with a way to record a signed paper form. */
+  function guardianWaiting(el, meta) {
+    api('GET', '/api/guardian/waiting').then(function (list) {
+      el.hidden = !list.length; if (!list.length) return;
+      el.innerHTML = '<header><h2 id="gwTitle">Under-18 students waiting for a guardian</h2><span class="small muted">Nothing about them is stored until a parent or guardian confirms</span></header>' +
+        '<p class="small muted">Their guardian can confirm with the link the student sends, or sign the <a href="guardian-form.html" target="_blank" rel="noopener">paper form</a>. When you have a signed form in hand, record it here and keep the form with the college.</p>' +
+        list.map(function (s) {
+          return '<div class="ev"><div style="min-width:0"><b>' + esc(s.name) + '</b><p class="meta">' + esc(s.college || '') + (s.guardian ? ' · Guardian: ' + esc(s.guardian) + (s.relationship ? ' (' + esc(s.relationship) + ')' : '') : '') + ' · ' + (s.status === 'pending' ? 'Link sent, not confirmed yet' : 'No link sent yet') + '</p>' +
+            '<form data-paper="' + s.id + '" hidden novalidate style="display:grid;gap:0.5rem;margin-top:0.5rem">' +
+              '<div class="grid-2" style="gap:0.5rem"><div class="field"><label for="pg-n-' + s.id + '">Guardian’s name, as signed</label><input type="text" id="pg-n-' + s.id + '" value="' + esc(s.guardian || '') + '"></div><div class="field"><label for="pg-r-' + s.id + '">Relationship</label><input type="text" id="pg-r-' + s.id + '" value="' + esc(s.relationship || '') + '"></div></div>' +
+              '<fieldset><legend class="small">Uses the guardian ticked Yes on the form</legend>' + Object.keys(meta.consentPurposes).map(function (k) { return '<label class="check"><input type="checkbox" data-p="' + k + '"> <span class="small">' + esc(meta.consentPurposes[k]) + '</span></label>'; }).join('') + '</fieldset>' +
+              '<label class="check"><input type="checkbox" data-seen> <span class="small">I have the signed form in hand, and the college will keep it.</span></label>' +
+              '<p class="small" data-err style="color:var(--danger)" hidden></p><div><button class="btn btn-primary btn-sm" type="submit">Record the signed form</button></div></form></div>' +
+            '<div class="side"><button class="btn btn-secondary btn-sm" type="button" data-open-paper="' + s.id + '">Record signed form</button></div></div>';
+        }).join('');
+      $$('[data-open-paper]', el).forEach(function (b) { b.addEventListener('click', function () { var f = $('[data-paper="' + b.dataset.openPaper + '"]', el); f.hidden = !f.hidden; if (!f.hidden) f.querySelector('input').focus(); }); });
+      $$('[data-paper]', el).forEach(function (f) {
+        f.addEventListener('submit', function (e) {
+          e.preventDefault(); var id = f.dataset.paper, purposes = {}, err = $('[data-err]', f);
+          $$('[data-p]', f).forEach(function (c) { purposes[c.dataset.p] = c.checked; });
+          api('POST', '/api/guardian/paper', { studentId: +id, guardianName: $('#pg-n-' + id, f).value, relationship: $('#pg-r-' + id, f).value, purposes: purposes, formSeen: $('[data-seen]', f).checked })
+            .then(function () { toast('Recorded. The student can start now.'); guardianWaiting(el, meta); })
+            .catch(function (x) { err.hidden = false; err.textContent = x.message; });
+        });
+      });
+    }).catch(function () { el.hidden = true; });
   }
 
   function ring(el, value) {
@@ -296,5 +371,16 @@
     new MutationObserver(function () { $$('select:not([data-typed])').forEach(typePick); }).observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', typeEverything); else typeEverything();
-  window.NGRM = { typePick: typePick, typeable: typeable, typedDate: typedDate, matchChoice: matchChoice, near: near, $: $, $$: $$, esc: esc, f1: f1, f0: f0, ordinal: ordinal, bandCls: bandCls, api: api, toast: toast, live: live, boot: boot, consentPanel: consentPanel, ring: ring, showError: showError, HOME: HOME };
+  // Tables that scroll sideways on a phone must be reachable by keyboard: give every scrolling table box a focus stop and a name.
+  function focusableTables(root) {
+    $$('.table-wrap:not([tabindex])', root || document).forEach(function (w) {
+      w.setAttribute('tabindex', '0'); w.setAttribute('role', 'region');
+      var cap = w.closest('section, .card'), h = cap && cap.querySelector('h2, h3');
+      w.setAttribute('aria-label', (h ? h.textContent.trim() + ': ' : '') + 'table, scroll sideways to see more');
+    });
+  }
+  if (window.MutationObserver) new MutationObserver(function () { focusableTables(); }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', function () { focusableTables(); });
+
+  window.NGRM = { typePick: typePick, typeable: typeable, typedDate: typedDate, matchChoice: matchChoice, near: near, $: $, $$: $$, esc: esc, f1: f1, f0: f0, ordinal: ordinal, bandCls: bandCls, api: api, toast: toast, live: live, boot: boot, consentPanel: consentPanel, guardianWaiting: guardianWaiting, ring: ring, showError: showError, HOME: HOME };
 })();

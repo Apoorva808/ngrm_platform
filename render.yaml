@@ -6,7 +6,7 @@ services:
     name: ngrm-pilot
     runtime: docker
     plan: starter            # paid plan: needed for the disk that keeps the database and proof files
-    healthCheckPath: /api/meta
+    healthCheckPath: /api/health
     disk:
       name: ngrm-data
       mountPath: /data

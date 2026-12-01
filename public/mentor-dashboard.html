@@ -28,6 +28,7 @@
 <main id="main" tabindex="-1">
 <div class="container stack">
   <section class="grid-4" id="kpis" aria-label="Summary"></section>
+  <section class="card" id="guardianCard" hidden aria-labelledby="gwTitle"></section>
   <section class="card" id="queueCard" hidden aria-labelledby="qTitle">
     <header><h2 id="qTitle">Review queue</h2><div class="tabs" role="group" aria-label="Filter"><button class="btn btn-secondary btn-sm" type="button" data-filter="todo" aria-pressed="true">Needs review</button><button class="btn btn-secondary btn-sm" type="button" data-filter="all" aria-pressed="false">Everything</button></div></header>
     <div class="queue" id="queue"><p class="loading">Loading…</p></div>
@@ -200,6 +201,7 @@
   // A mentor's page. A volunteer mentor has no college, so the cohort views are left out and marks are not theirs to confirm.
   function startMentor() {
     $('#queueCard').hidden = false; $('#menteeCard').hidden = false; $('#hoursCard').hidden = false;
+    if (!volunteer) N.guardianWaiting($('#guardianCard'), meta);
     if (volunteer) { $('#cohortRow').hidden = true; $('#viewText').closest('.field').hidden = true; document.querySelector('.page-banner .lead').textContent = 'You review the plans of students who asked for a volunteer mentor, check their proof and assess their skills. Your areas: ' + volunteer.expertise.join(', ') + '. Thank you for your time.'; $('#assessForm h3').textContent = 'Record an assessment'; $('#assessForm p').textContent = 'Students are never kept waiting for you: what they report counts at half until a mentor assesses it, then in full. Enter an assessment result or your own judgement of a skill. Marks are confirmed only by a mentor at the student\u2019s college.'; }
     loadQueue().then(function () { return volunteer ? volunteerKpis() : loadCohort(); }).catch(function (e) { N.showError($('#queue'), e); });
     // New items appear on their own, unless a note is being drafted (so nothing typed is lost).

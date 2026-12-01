@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Paper consent form for a parent or guardian · GRM</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  .form-sheet { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: clamp(1rem, 4vw, 2.2rem); display: grid; gap: 1rem; }
+  .line { border-bottom: 1px solid #555; min-height: 1.8rem; }
+  .row { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: 0.5rem 1rem; align-items: end; }
+  .yn { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.4rem 1rem; align-items: start; }
+  .box { display: inline-block; width: 1rem; height: 1rem; border: 1.5px solid #333; vertical-align: -0.15rem; margin-right: 0.3rem; }
+  @media (max-width: 560px) { .row { grid-template-columns: minmax(0, 1fr); } }
+  @media print { .utility-bar, .site-header, .site-footer, .no-print, .skip-link { display: none !important; } .form-sheet { border: 0; padding: 0; } body { background: #fff; } }
+</style>
+</head>
+<body>
+<main id="main" tabindex="-1">
+<div class="container stack" style="max-width:50rem;padding-block:1.5rem">
+  <div class="no-print stack" style="gap:0.5rem"><h1 style="font-size:1.4rem;margin:0">Paper consent form</h1><p class="muted" style="margin:0">For a parent or guardian who would rather sign on paper. Print it, fill it in, and the student gives it to their college mentor, who records it in GRM. The college keeps the signed form.</p><div><button class="btn btn-secondary" type="button" id="printBtn">Print this form</button></div></div>
+  <article class="form-sheet" aria-labelledby="fTitle">
+    <div><span class="eyebrow">GRM · Graduate Readiness Mission</span><h2 id="fTitle" style="margin:0.2rem 0 0">Consent of a parent or guardian for a student under 18</h2><p class="small muted" style="margin:0.3rem 0 0" id="who"></p></div>
+    <p class="small" style="margin:0">Under the Digital Personal Data Protection Act, 2023, GRM needs the consent of a parent or lawful guardian before it stores anything about a student under 18. GRM shows students how ready they are for work and helps them plan; their college mentor confirms what they enter; employers never see a student’s name or score unless the student agrees. You can withdraw this consent at any time by writing to the contact below or to the college.</p>
+    <div class="row"><span>Student’s full name</span><span class="line"></span><span>College</span><span class="line"></span><span>Student’s email used on GRM</span><span class="line"></span></div>
+    <div><b>Which uses do you allow?</b> <span class="small">Tick Yes or No for each. The first is needed for GRM to work.</span>
+      <div class="yn" id="uses" style="margin-top:0.6rem"></div></div>
+    <div><b>Declaration</b><p class="small" style="margin:0.3rem 0">I declare that I am 18 years of age or older, and that I am the parent or lawful guardian of the student named above.</p></div>
+    <div class="row"><span>Your full name</span><span class="line"></span><span>Relationship to the student</span><span class="line"></span><span>Phone or email</span><span class="line"></span><span>Signature</span><span class="line"></span><span>Date</span><span class="line"></span></div>
+    <div class="small muted" style="border-top:1px dashed #999;padding-top:0.6rem">For the college: recorded in GRM by (name) ____________________ on (date) ____________. Keep this form with the college.</div>
+  </article>
+</div>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var N = NGRM, $ = N.$, esc = N.esc;
+  N.boot('guardian-form').then(function (ctx) {
+    var meta = ctx.meta;
+    $('#uses').innerHTML = Object.keys(meta.consentPurposes).map(function (k) { return '<span class="small">' + esc(meta.consentPurposes[k]) + '</span><span class="small"><span class="box"></span>Yes</span><span class="small"><span class="box"></span>No</span>'; }).join('');
+    var op = meta.operator || {};
+    $('#who').textContent = (op.name ? 'Run by ' + op.name + '. ' : '') + (op.contact ? 'Questions about personal data: ' + op.contact + '.' : '');
+  });
+  $('#printBtn').addEventListener('click', function () { window.print(); });
+})();
+</script>
+</body>
+</html>

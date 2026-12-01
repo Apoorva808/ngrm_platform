@@ -30,6 +30,17 @@ function client() {
     return { status: r.status, body: json };
   };
 }
+// A guardian opens the link the student was given and confirms the uses listed.
+async function guardianConfirms(student, allowed, name = 'Parent Name') {
+  const r = await student('POST', '/api/me/guardian', { name, relationship: 'Mother' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const token = r.body.link.split('#t=')[1];
+  const g = client();
+  const purposes = {}; for (const k of allowed) purposes[k] = true;
+  const ok = await g('POST', '/api/guardian/confirm', { token, purposes, declareAdult: true, declareGuardian: true, guardianName: name });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return token;
+}
 async function as(email) { const c = client(); const r = await c('POST', '/api/auth/demo', { email }); assert.equal(r.status, 200); return c; }
 
 test('signed-out requests to student data are refused', async () => {
@@ -131,6 +142,9 @@ test('consent is required before a profile is stored, and under-18s need a guard
   assert.equal(blocked.status, 403); assert.match(blocked.body.error, /consent_required:profile/);
   assert.equal((await c('POST', '/api/me/consents', { purposes: { profile: true }, isAdult: false })).status, 400);
   assert.equal((await c('POST', '/api/me/consents', { purposes: { profile: true }, isAdult: false, guardianName: 'Parent Name' })).status, 200);
+  // Under 18, nothing takes effect until the guardian confirms (DPDP Rules, rule 10).
+  assert.equal((await c('GET', '/api/me/profile')).status, 403);
+  await guardianConfirms(c, ['profile']);
   assert.equal((await c('GET', '/api/me/profile')).status, 200);
   // Questionnaire answers are ignored without psychometric consent
   const put = await c('PUT', '/api/me/profile', { prog: 'bcom', year: 1, cgpa: 7, role: 'marketing', skills: [50, 50, 50, 50], ipip: Array(20).fill(5) });
@@ -310,6 +324,7 @@ test('an under-18 student keeps their guardian on record and cannot opt in witho
   await c('POST', '/api/me/consents', { purposes: { profile: true }, isAdult: false, guardianName: 'Parent Name' });
   const cons = (await c('GET', '/api/me/consents')).body;
   assert.equal(cons.isAdult, false); assert.equal(cons.guardianName, 'Parent Name');
+  await guardianConfirms(c, ['profile', 'introductions']);
   await c('GET', '/api/me/profile');
   assert.equal((await c('PATCH', '/api/me/intro-opt-in', { optIn: true })).status, 200);
   const row = h.get("SELECT is_adult, guardian_name FROM consents WHERE purpose = 'introductions' ORDER BY id DESC LIMIT 1");
@@ -319,7 +334,8 @@ test('an under-18 student keeps their guardian on record and cannot opt in witho
   const id2 = h.get("SELECT id FROM users WHERE email = 'minor2@demo.grm.in'").id;
   h.run("INSERT INTO consents (user_id, purpose, granted, is_adult) VALUES (?, 'profile', 1, 0)", id2);
   await c2('GET', '/api/me/profile');
-  assert.equal((await c2('PATCH', '/api/me/intro-opt-in', { optIn: true })).status, 400);
+  // With no guardian on record, nothing the student chose has taken effect, so opting in is refused.
+  assert.equal((await c2('PATCH', '/api/me/intro-opt-in', { optIn: true })).status, 403);
 });
 
 test('the data export includes study baselines and introduction replies', async () => {
@@ -1393,4 +1409,187 @@ test('AI first look at proof files: only with consent, shown to the mentor as a 
   assert.equal((await student('POST', '/api/me/consents', { purposes: { ai_proof_check: false } })).status, 200);
   assert.equal(h.get("SELECT COUNT(*) AS n FROM evidence WHERE user_id = ? AND ai_check_json IS NOT NULL", sid).n, 0, 'withdrawing clears every AI look');
   for (const e of h.all("SELECT id FROM evidence WHERE user_id = ? AND title LIKE 'NPTEL Data Science %'", sid)) await student('DELETE', '/api/me/evidence/' + e.id);
+});
+
+test('guardian consent: a link the guardian confirms, with only the uses they allow', async () => {
+  h.run("INSERT INTO users (email, name, role, institution_id) VALUES ('teen@demo.grm.in', 'Teen Student', 'student', 1)");
+  const c = await as('teen@demo.grm.in');
+  await c('POST', '/api/me/consents', { purposes: { profile: true, psychometric: true, introductions: true }, isAdult: false, guardianName: 'Lakshmi R' });
+  let cons = (await c('GET', '/api/me/consents')).body;
+  assert.equal(cons.profile, false, 'nothing takes effect before the guardian confirms');
+  assert.equal(cons.own.profile, true); assert.equal(cons.guardian.status, 'none');
+  // Asking needs a name and a relationship; an email must be the guardian's own.
+  assert.equal((await c('POST', '/api/me/guardian', { name: 'Lakshmi R' })).status, 400);
+  assert.equal((await c('POST', '/api/me/guardian', { name: 'Lakshmi R', relationship: 'Mother', email: 'teen@demo.grm.in' })).status, 400);
+  const first = await c('POST', '/api/me/guardian', { name: 'Lakshmi R', relationship: 'Mother' });
+  assert.equal(first.status, 200); assert.match(first.body.link, /\/guardian\.html#t=[A-Za-z0-9_-]{20,}$/);
+  assert.equal(first.body.consents.guardian.status, 'pending');
+  const oldToken = first.body.link.split('#t=')[1];
+  // A new link replaces the old one.
+  const second = await c('POST', '/api/me/guardian', { name: 'Lakshmi R', relationship: 'Mother' });
+  const token = second.body.link.split('#t=')[1];
+  const g = client();
+  assert.equal((await g('POST', '/api/guardian/lookup', { token: oldToken })).status, 404);
+  const look = await g('POST', '/api/guardian/lookup', { token });
+  assert.equal(look.status, 200); assert.equal(look.body.student.name, 'Teen Student');
+  assert.equal(look.body.purposes.find((p) => p.key === 'psychometric').studentChose, true);
+  assert.equal(look.body.purposes.find((p) => p.key === 'study').studentChose, false);
+  // Both declarations and a typed name are needed.
+  assert.equal((await g('POST', '/api/guardian/confirm', { token, purposes: { profile: true }, declareAdult: true, guardianName: 'Lakshmi R' })).status, 400);
+  assert.equal((await g('POST', '/api/guardian/confirm', { token, purposes: { profile: true }, declareAdult: true, declareGuardian: true })).status, 400);
+  const ok = await g('POST', '/api/guardian/confirm', { token, purposes: { profile: true, introductions: true }, declareAdult: true, declareGuardian: true, guardianName: 'Lakshmi R' });
+  assert.equal(ok.status, 200);
+  cons = (await c('GET', '/api/me/consents')).body;
+  assert.equal(cons.guardian.status, 'confirmed'); assert.equal(cons.profile, true); assert.equal(cons.introductions, true);
+  assert.equal(cons.psychometric, false, 'the student asked, but the guardian did not allow it');
+  assert.equal((await c('GET', '/api/me/profile')).status, 200);
+  // Questionnaire answers are not stored without the guardian's agreement.
+  const put = await c('PUT', '/api/me/profile', { prog: 'bcom', year: 1, cgpa: 7, role: 'marketing', skills: [50, 50, 50, 50], ipip: Array(20).fill(4) });
+  assert.equal(put.body.ipip, null);
+  assert.ok(h.get("SELECT 1 FROM audit_log WHERE action = 'guardian.confirmed'"));
+  // The guardian can come back with the same link and withdraw; everything stops.
+  assert.equal((await g('POST', '/api/guardian/lookup', { token })).body.status, 'confirmed');
+  assert.equal((await g('POST', '/api/guardian/withdraw', { token })).status, 200);
+  assert.equal((await c('GET', '/api/me/profile')).status, 403);
+  assert.equal((await g('POST', '/api/guardian/lookup', { token })).status, 404, 'the link stops working after withdrawal');
+  assert.equal(h.get("SELECT opt_in_intros FROM profiles WHERE user_id = (SELECT id FROM users WHERE email = 'teen@demo.grm.in')").opt_in_intros, 0);
+});
+
+test('guardian consent: an adult cannot ask, tokens cannot be guessed, links are rate-limited per day', async () => {
+  const adult = await as('ananya@demo.grm.in');
+  assert.equal((await adult('POST', '/api/me/guardian', { name: 'Some One', relationship: 'Mother' })).status, 400);
+  const g = client();
+  assert.equal((await g('POST', '/api/guardian/lookup', { token: 'x'.repeat(32) })).status, 404);
+  assert.equal((await g('POST', '/api/guardian/lookup', { token: 'short' })).status, 404);
+  assert.equal((await g('POST', '/api/guardian/confirm', { token: { $ne: 1 }, declareAdult: true, declareGuardian: true, guardianName: 'X Y' })).status, 404);
+  h.run("INSERT INTO users (email, name, role, institution_id) VALUES ('teen3@demo.grm.in', 'Teen Three', 'student', 1)");
+  const c = await as('teen3@demo.grm.in');
+  await c('POST', '/api/me/consents', { purposes: { profile: true }, isAdult: false, guardianName: 'Parent' });
+  for (let i = 0; i < 5; i++) assert.equal((await c('POST', '/api/me/guardian', { name: 'Parent Three', relationship: 'Father' })).status, 200);
+  assert.equal((await c('POST', '/api/me/guardian', { name: 'Parent Three', relationship: 'Father' })).status, 429);
+  // Only the latest link works, and its token is stored only as a hash.
+  assert.equal(h.get("SELECT COUNT(*) AS n FROM guardian_consents WHERE student_id = (SELECT id FROM users WHERE email = 'teen3@demo.grm.in') AND status = 'pending'").n, 1);
+  assert.ok(!h.all('SELECT token_hash FROM guardian_consents').some((r) => r.token_hash && r.token_hash.length !== 64));
+});
+
+test('guardian consent: a college mentor records a signed paper form; other mentors cannot', async () => {
+  h.run("INSERT INTO users (email, name, role, institution_id) VALUES ('teen4@demo.grm.in', 'Teen Four', 'student', 1)");
+  const sid = h.get("SELECT id FROM users WHERE email = 'teen4@demo.grm.in'").id;
+  const kavyaId = h.get("SELECT id FROM users WHERE email = 'kavya@demo.grm.in'").id;
+  h.run('INSERT INTO mentor_links (mentor_id, student_id) VALUES (?, ?)', kavyaId, sid);
+  const c = await as('teen4@demo.grm.in');
+  await c('POST', '/api/me/consents', { purposes: { profile: true }, isAdult: false, guardianName: 'Parent Four' });
+  const kavya = await as('kavya@demo.grm.in');
+  const waiting = (await kavya('GET', '/api/guardian/waiting')).body;
+  assert.ok(waiting.some((s) => s.id === sid && s.status === 'none'));
+  const vol = await as('volunteer@demo.grm.in');
+  assert.equal((await vol('POST', '/api/guardian/paper', { studentId: sid, guardianName: 'Parent Four', relationship: 'Father', purposes: { profile: true }, formSeen: true })).status, 403);
+  assert.equal((await kavya('POST', '/api/guardian/paper', { studentId: sid, guardianName: 'Parent Four', relationship: 'Father', purposes: { profile: true } })).status, 400, 'must have the form in hand');
+  assert.equal((await kavya('POST', '/api/guardian/paper', { studentId: sid, guardianName: 'Parent Four', relationship: 'Father', purposes: { study: true }, formSeen: true })).status, 400, 'the profile use is needed');
+  assert.equal((await kavya('POST', '/api/guardian/paper', { studentId: sid, guardianName: 'Parent Four', relationship: 'Father', purposes: { profile: true }, formSeen: true })).status, 200);
+  const cons = (await c('GET', '/api/me/consents')).body;
+  assert.equal(cons.guardian.status, 'confirmed'); assert.equal(cons.guardian.method, 'paper'); assert.equal(cons.profile, true);
+  assert.ok(!(await kavya('GET', '/api/guardian/waiting')).body.some((s) => s.id === sid));
+  assert.equal((await (await as('ananya@demo.grm.in'))('GET', '/api/guardian/waiting')).status, 403, 'students cannot list others');
+});
+
+test('with email set up: invite links for added people, and a forgotten-password link', async () => {
+  const sent = [];
+  const db2 = open(':memory:'); seed(db2); const h2 = helpers(db2);
+  const srv = createApp(db2, { demoMode: true, emailCodes: false, sendNotice: (to, subject, text) => sent.push({ to, subject, text }), uploadDir: uploads }).listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  const b2 = 'http://localhost:' + srv.address().port;
+  const cl = () => { let cookie = ''; return async (method, url, body) => { const r = await fetch(b2 + url, { method, headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined }); const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0]; let j = null; try { j = await r.json(); } catch {} return { status: r.status, body: j }; }; };
+  try {
+    assert.equal((await cl()('GET', '/api/meta')).body.emailOn, true);
+    const admin = cl(); await admin('POST', '/api/auth/demo', { email: 'admin@demo.grm.in' });
+    const inst = h2.get('SELECT name FROM institutions ORDER BY id LIMIT 1').name;
+    const add = await admin('POST', '/api/admin/users', { rows: [{ name: 'Invited Person', email: 'invited@college.example', role: 'student', org: inst }] });
+    assert.equal(add.status, 201); assert.equal(add.body.passwords, undefined);
+    const link = add.body.invites[0].link; assert.match(link, /\/set-password\.html#t=/);
+    assert.ok(sent.some((m) => m.to === 'invited@college.example' && m.text.includes(link)));
+    const token = link.split('#t=')[1], p = cl();
+    assert.equal((await p('POST', '/api/auth/link/check', { token })).body.purpose, 'invite');
+    assert.equal((await p('POST', '/api/auth/link/use', { token, password: 'short' })).status, 400);
+    const used = await p('POST', '/api/auth/link/use', { token, password: 'violet river lamp seven' });
+    assert.equal(used.status, 200); assert.equal((await p('GET', '/api/me')).body.user.email, 'invited@college.example');
+    assert.equal((await cl()('POST', '/api/auth/link/use', { token, password: 'another long phrase here' })).status, 404, 'a link works only once');
+    // Forgotten password: same answer for unknown emails; a known email gets a one-hour link; the old password stops working.
+    const anon = cl();
+    assert.deepEqual((await anon('POST', '/api/auth/forgot', { email: 'nobody@nowhere.example' })).body, { sent: true });
+    const before = sent.length;
+    assert.deepEqual((await anon('POST', '/api/auth/forgot', { email: 'invited@college.example' })).body, { sent: true });
+    assert.equal(sent.length, before + 1);
+    const rt = sent[sent.length - 1].text.match(/#t=([A-Za-z0-9_-]+)/)[1];
+    assert.equal((await anon('POST', '/api/auth/link/check', { token: rt })).body.purpose, 'reset');
+    assert.equal((await anon('POST', '/api/auth/link/use', { token: rt, password: 'copper window maple tide' })).status, 200);
+    assert.equal((await cl()('POST', '/api/auth/password', { email: 'invited@college.example', password: 'violet river lamp seven' })).status, 400);
+    assert.equal((await cl()('POST', '/api/auth/password', { email: 'invited@college.example', password: 'copper window maple tide' })).status, 200);
+    // At most three reset emails an hour for one account.
+    for (let i = 0; i < 4; i++) await anon('POST', '/api/auth/forgot', { email: 'invited@college.example' });
+    assert.ok(sent.filter((m) => m.to === 'invited@college.example' && /new GRM password/.test(m.subject)).length <= 3);
+    // An admin reset sends a link instead of making a temporary password.
+    const uid = h2.get("SELECT id FROM users WHERE email = 'invited@college.example'").id;
+    const rs = await admin('POST', `/api/admin/users/${uid}/reset-password`);
+    assert.equal(rs.body.emailed, true); assert.equal(rs.body.password, undefined);
+    assert.equal(h2.get('SELECT must_change FROM passwords WHERE user_id = ?', uid).must_change, 0, 'the current password keeps working until a new one is chosen');
+    // Tokens are stored only as hashes.
+    assert.ok(h2.all('SELECT token_hash FROM password_links').every((r) => r.token_hash.length === 64));
+  } finally { srv.close(); }
+});
+
+test('without email set up, there is no forgotten-password link', async () => {
+  const r = await client()('POST', '/api/auth/forgot', { email: 'ananya@demo.grm.in' });
+  assert.equal(r.status, 404);
+});
+
+test('backups: a consistent copy of the database and the proof files, listed for the admin', async () => {
+  const { makeBackups } = require('../server/backup');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngrm-bk-'));
+  const file = path.join(dir, 'live.sqlite'), up = path.join(dir, 'uploads');
+  const live = open(file); seed(live); fs.mkdirSync(up); fs.writeFileSync(path.join(up, 'abc.pdf'), '%PDF-1.4 test');
+  const b = makeBackups(live, { dbFile: file, uploadDir: up, dir: path.join(dir, 'backups'), keepDays: 14 });
+  const r = b.run();
+  assert.match(r.name, /^ngrm-.*\.sqlite$/); assert.equal(r.files, 1);
+  assert.equal(b.run().files, 0, 'proof files already copied are not copied again');
+  const copy = new (require('node:sqlite').DatabaseSync)(path.join(dir, 'backups', r.name));
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM users').get().n, live.prepare('SELECT COUNT(*) AS n FROM users').get().n);
+  copy.close(); live.close();
+  assert.ok(fs.existsSync(path.join(dir, 'backups', 'uploads', 'abc.pdf')));
+  assert.ok(b.list().length >= 1);
+  // The health check answers without signing in; backups are admin-only.
+  const health = await client()('GET', '/api/health');
+  assert.equal(health.status, 200); assert.equal(health.body.ok, true);
+  assert.equal((await (await as('ananya@demo.grm.in'))('GET', '/api/admin/backups')).status, 403);
+  assert.equal((await (await as('admin@demo.grm.in'))('GET', '/api/admin/backups')).body.enabled, false);
+});
+
+test('a ceiling on requests per person', async () => {
+  const db3 = open(':memory:'); seed(db3);
+  const srv = createApp(db3, { demoMode: true, requestLimit: 20, uploadDir: uploads }).listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  try {
+    const url = 'http://localhost:' + srv.address().port + '/api/meta';
+    const codes = []; for (let i = 0; i < 14; i++) codes.push((await fetch(url)).status);
+    assert.equal(codes.filter((c) => c === 429).length, 4, 'signed-out callers get half the ceiling');
+  } finally { srv.close(); }
+});
+
+test('feedback from the Help page reaches the admin; pilot figures and their spreadsheet', async () => {
+  const st = await as('ananya@demo.grm.in');
+  assert.equal((await st('POST', '/api/feedback', { kind: 'problem', message: 'ok' })).status, 400);
+  assert.equal((await st('POST', '/api/feedback', { kind: 'nonsense', message: 'The upload button did nothing.' })).status, 400);
+  assert.equal((await st('POST', '/api/feedback', { kind: 'problem', message: 'The upload button did nothing.', page: 'skill-credentials' })).status, 201);
+  assert.equal((await client()('POST', '/api/feedback', { kind: 'idea', message: 'Signed out idea' })).status, 401);
+  assert.equal((await st('GET', '/api/admin/feedback')).status, 403);
+  const admin = await as('admin@demo.grm.in');
+  const list = (await admin('GET', '/api/admin/feedback')).body;
+  const item = list.find((f) => f.message === 'The upload button did nothing.');
+  assert.ok(item && item.status === 'new' && item.page === 'skill-credentials');
+  assert.equal((await admin('PATCH', '/api/admin/feedback/' + item.id, { status: 'done' })).body.status, 'done');
+  const p = (await admin('GET', '/api/admin/pilot')).body;
+  assert.ok(p.rows.length > 0 && p.rows.every((r) => r.students >= r.consented && r.evidenceAdded >= r.evidenceVerified));
+  const r = await fetch(base + '/api/admin/pilot.csv', { headers: { cookie: '' } });
+  assert.equal(r.status, 401);
+  assert.equal((await st('GET', '/api/admin/pilot')).status, 403);
 });

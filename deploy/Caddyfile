@@ -1,0 +1,9 @@
+# HTTPS for the GRM pilot. Caddy fetches and renews the certificate from Let's Encrypt.
+{$DOMAIN} {
+	encode zstd gzip
+	# Proof files can be up to 5 MB.
+	request_body {
+		max_size 6MB
+	}
+	reverse_proxy app:3000
+}

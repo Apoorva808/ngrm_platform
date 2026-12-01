@@ -5,6 +5,8 @@ a plan the student controls, mentor review, college cohort views, and aggregated
 
 The goal is a pilot that a university can run with real students once the items under "Before real students" are done.
 
+**To go live:** follow [`deploy/README.md`](deploy/README.md). It sets up the pilot on one server in an Indian data centre, with HTTPS and daily backups, in about ten minutes.
+
 ## Run it
 
 Requires Node.js 22.13 or newer (tested on 22.13, 22.23 and 24). Nothing else is needed: the local database is built into Node.
@@ -13,7 +15,8 @@ Requires Node.js 22.13 or newer (tested on 22.13, 22.23 and 24). Nothing else is
 npm install
 cp .env.example .env      # demo settings are already on
 npm start                 # http://localhost:3000
-npm test                  # 79 tests
+npm test                  # 97 tests
+npm run walkthrough       # browser check of every page (needs Playwright; see test/browser/walkthrough.js)
 npm run seed              # wipe and reload the sample data
 ```
 
@@ -57,11 +60,13 @@ server/
   auth.js      passwords, sign-up, sessions (and optional email codes)
   ai.js        optional Gemini rewording, with a safety check
   db.js        SQLite helpers
+  backup.js    daily backups of the database and proof files
   schema.sql   local database tables
   seed.js      invented sample data
 public/        the pages (plain HTML, CSS, JavaScript, no build step)
-db/postgres/   production database scripts for Supabase, with row-level security
-test/          scoring and API tests
+deploy/        live pilot on one server in India: Docker Compose, HTTPS (Caddy), setup, update, restore, off-server backups
+db/postgres/   Postgres scripts for a later move to Supabase (behind the current tables; not needed for the pilot)
+test/          scoring and API tests; test/browser/ has the page-by-page browser walk-through
 ```
 
 One dependency (Express). The scoring and rules live on the server only, so the browser cannot change a score.
@@ -156,6 +161,17 @@ Set from the advisers' review in November 2026. Eight parts, weights out of 100:
 - **Known limits.** The weights are a starting point, not yet validated against outcomes. Skill matching between roles is by exact skill name. Because unanswered parts are left out, a student who never answers the questionnaire is scored without it; completeness is shown beside every score.
 - Every recorded score stores its inputs and formula version. Scores recorded under v0.1 to v0.3 keep that label.
 
+## Added for the pilot launch (December 2026)
+
+- **Guardian consent that can be verified.** DPDP Act section 9 and Rule 10 of the DPDP Rules 2025 (in force from 13 May 2027) need a parent's or guardian's verifiable consent before a child's data is processed. A student who says they are under 18 chooses their consents, names their parent or guardian and how they are related, and gets a link (also emailed to the guardian, if an email is given and email is set up). The guardian opens it, reads the notice, says yes or no to each use, declares that they are an adult and the student's parent or lawful guardian, and types their name as a signature. Until then none of the student's choices take effect; afterwards only the uses the guardian allowed do. The guardian can change or withdraw with the same link for a year. A college mentor or admin can instead record a signed paper form (`guardian-form.html`), which the college keeps. Links work for 14 days, are stored only as hashes, are replaced by newer ones, and are limited to five a day per student. Students waiting for a guardian are listed for their mentor and the admin.
+- **Invitations and forgotten passwords by email.** With an email provider set up (and emailed codes off), people an admin adds are emailed a one-time link to choose their password (valid 7 days), and "Forgot it?" on the sign-in page emails a link valid for one hour (at most three an hour per account; the answer never reveals whether an email has an account). An admin's "Reset password" also sends a link. Without email, temporary passwords work as before.
+- **Daily backups.** A full copy of the database (made with SQLite's `VACUUM INTO`, safe while the app runs) and a mirror of proof files, every day, kept 14 days by default. The Admin page lists them and has "Back up now". `deploy/offsite-backup.sh` copies them off the server.
+- **Health check.** `GET /api/health` answers whether the database works and whether a backup is overdue, for the host and an uptime monitor.
+- **Request ceiling.** 900 requests per 5 minutes per signed-in person, and half that per network address when signed out, on top of the existing sign-in limits. Counted per person because a whole college may share one address.
+- **Help and feedback.** `help.html` answers common questions for each role and parents. Signed-in people can send a problem, question or idea; admins see them on the Admin page and mark them done.
+- **Pilot progress.** The Admin page shows, for each college, students, consent given, profiles filled, mentor coverage, weekly activity, evidence added, verified and waiting, under-18s waiting for a guardian, and mentors, with a CSV download. Exact counts, for the pilot team only.
+- **Clean shutdown.** On a restart the server finishes requests in progress and closes the database.
+
 ## Real courses and live updates
 
 - **Checked courses.** The step for a student's weakest skill names real courses with links (NPTEL/SWAYAM, Kaggle, freeCodeCamp, Coursera, Google, HubSpot, Poynter, Figma). The starter list is in `server/courses.js`; each title and link was checked on 10 Nov 2026. Admins add and remove courses on the Admin page, and students see changes at once. Providers move and retire courses, so open the links at the start of each semester.
@@ -168,16 +184,16 @@ Set from the advisers' review in November 2026. Eight parts, weights out of 100:
 
 ## Quality checks done
 
-- 89 automated tests (`npm test`) covering scoring, sign-in limits, access between roles, consent, small-group protection, introductions, assessments, admin tools, data rights, and the AI wording path (with a stand-in for Google's service).
+- 97 automated tests (`npm test`) covering scoring, sign-in limits, access between roles, consent, small-group protection, introductions, assessments, admin tools, data rights, and the AI wording path (with a stand-in for Google's service).
 - The tests pass on Node 22.13, 22.23 and 24. Node 22.12 and older cannot run the built-in database, and the server says so.
-- A browser walk-through of every page for all six roles, including volunteer mentors (270 checks), at desktop and phone widths, with no server errors.
+- A browser walk-through of every page for all six roles, signed out, and the new guardian and password pages, at desktop and phone widths (`npm run walkthrough`): no page errors, no console errors, no server errors, no page wider than the screen, and no WCAG 2.1 AA violations found by axe-core. It also walks the under-18 path end to end: sign-up, guardian link, guardian confirms on another phone, student starts.
 - An automated accessibility scan (axe-core, WCAG 2.1 AA) of every page in normal and high-contrast mode: no violations. Keyboard-only use works.
 - Speed with 20,000 extra students: every page answers in under 0.2 seconds.
 - The Postgres scripts were applied to Postgres 16 and their access rules tested role by role.
 
 - An independent review by a separate reviewer who had not seen the build. All of its confirmed findings are fixed and covered by tests.
 
-Not yet tested, because they need real services: email delivery, the live Gemini service, hosting, and a review with screen-reader users.
+Not yet tested, because they need real services or accounts: email delivery, the live Gemini service, the Docker image and HTTPS on a real server (the app was run in live mode, but the image could not be built here), and a review with screen-reader users.
 
 ## Main API routes
 
@@ -186,6 +202,9 @@ Not yet tested, because they need real services: email delivery, the live Gemini
 | Sign-in | `POST /api/auth/sign-up`, `POST /api/auth/sign-up/verify`, `POST /api/auth/request-code`, `POST /api/auth/verify`, `POST /api/auth/password`, `POST /api/me/password`, `POST /api/admin/users/:id/reset-password`, `POST /api/auth/sign-out`, `GET /api/me` |
 | Student | `GET/PUT /api/me/profile`, `POST /api/me/score`, `GET /api/me/score-history`, `GET/POST/PATCH/DELETE /api/me/evidence`, `GET/POST /api/me/intro-requests`, `GET /api/me/recommendations`, `PATCH /api/me/recommendations/:ruleId`, `GET/POST /api/me/consents`, `PATCH /api/me/intro-opt-in`, `POST /api/me/baseline`, `GET /api/me/export`, `DELETE /api/me` |
 | Mentor | `GET /api/mentor/mentees`, `GET /api/mentor/queue`, `POST /api/mentor/assessments`, `PATCH /api/mentor/reviews/:studentId/:ruleId`, `POST /api/mentor/evidence/:id`, `GET/POST /api/mentor/sessions`, `DELETE /api/mentor/sessions/:id`, `POST /api/mentor/certificate`, `GET /api/certificates/:code` (public) |
+| Guardian consent | `POST /api/me/guardian`, `POST /api/guardian/lookup`, `POST /api/guardian/confirm`, `POST /api/guardian/withdraw` (the guardian's link; no sign-in), `GET /api/guardian/waiting`, `POST /api/guardian/paper` |
+| Passwords by link | `POST /api/auth/forgot`, `POST /api/auth/link/check`, `POST /api/auth/link/use` |
+| Running the pilot | `GET /api/health`, `POST /api/feedback`, `GET /api/admin/feedback`, `PATCH /api/admin/feedback/:id`, `GET /api/admin/pilot`, `GET /api/admin/pilot.csv`, `GET` and `POST /api/admin/backups` |
 | Volunteer mentors | `GET /api/me/mentors`, `POST` and `DELETE /api/me/volunteer-mentor`, `GET /api/admin/volunteers` |
 | College | `GET /api/college/cohort?programme=`, `GET /api/college/intro-requests`, `GET/PUT /api/college/programme-roles` |
 | Employer | `GET /api/employer/supply?role=`, `POST /api/employer/demand`, `DELETE /api/employer/demand/:id`, `GET/POST /api/employer/intros`, `GET /api/demand` |
@@ -214,10 +233,14 @@ Not yet tested, because they need real services: email delivery, the live Gemini
 | `ORG_NAME`, `PRIVACY_CONTACT` | Required in production. Shown on the privacy notice: who runs the pilot and whom to write to |
 | `NODE_ENV` | Set to `production` when live. The server will not start in production with demo settings on |
 | `ADMIN_EMAIL`, `ADMIN_NAME` | Production: the first admin account, created on start-up. Production starts with no sample people |
+| `PUBLIC_URL` | The site's address, such as `https://pilot.navdrishti.in`. Used in links sent to guardians and in invitations. Default: worked out from the request |
+| `BACKUPS`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS` | Daily backups: `off` to switch them off (only if the host snapshots the disk), where they go (default: `backups` beside the database), and how many days to keep (default 14) |
 | `TRUST_PROXY` | `true` when running behind a hosting proxy, so the per-network sign-in limit sees real visitor addresses |
 | `SEED_SAMPLE` | `true` only for a public demo server that should load the sample data in production mode |
 
-## Moving to production (Supabase)
+## Later: moving to Postgres (Supabase)
+
+The pilot runs on the built-in SQLite database, which is ample for ten colleges on one server. A move to Postgres is for after the pilot, if GRM grows past one server.
 
 `db/postgres/001_schema.sql` and `002_rls.sql` are the production version of the database for Supabase. They do not yet include the tables added since (sign-up requests, openings from public sources, volunteer mentors, mentoring hours, certificates, the programme-to-role map); add those before moving.
 Students can only add consent rows (never edit or delete the history), and profile changes, scores, reviews and verifications go through the API. Helper checks sit in a `private` schema that Supabase does not publish. They have been applied to Postgres 16 and tested: a student sees only their own rows, a mentor sees only their mentees,
@@ -233,15 +256,18 @@ and replace `server/db.js` queries with Supabase calls. The API routes and pages
 ## Before real students
 
 - Decide whether to turn on emailed codes (`EMAIL_CODES=on`) so that sign-up proves the person owns the email. Without it, set `SIGNUP_DOMAINS` and rely on mentors knowing their students.
-- Hosting in India, HTTPS, backups, and rate limits on sign-in.
-- Legal review of consent text and privacy notice against the DPDP Act 2023 and its Rules, including guardian consent.
+- Hosting in India with HTTPS and backups: `deploy/` does this; copy backups off the server too. (Sign-in and request limits are built in.)
+- An email provider (Brevo or Resend) with your domain verified, so guardians, new people and forgotten passwords get their links by email.
+- Legal review of consent text, the privacy notice and the guardian process against the DPDP Act 2023 and its Rules (most of which apply from 13 May 2027).
 - Ethics approval for the research study, and university data-sharing agreements.
 - Validation of the score weights with the pilot cohort before any decisions rely on them.
 - Later: DigiLocker and APAAR linking for verified credentials.
 
 ## Launching the pilot with real students
 
-`render.yaml` sets up the live pilot. You need two accounts: GitHub (done) and Render.
+**Recommended: your own server in India.** Follow [`deploy/README.md`](deploy/README.md).
+
+**Alternative: Render.** `render.yaml` sets up the live pilot there. Render has no Indian region (the nearest is Singapore), so data would be stored outside India; check that this is acceptable to your colleges and under the DPDP Act before choosing it. You need two accounts: GitHub (done) and Render.
 
 1. **Host.** On render.com choose New > Blueprint and pick this repository. Fill in what it asks for: `ORG_NAME` (who runs the pilot), `PRIVACY_CONTACT` (an email students can write to), `ADMIN_EMAIL` and `ADMIN_NAME` (you), and `ADMIN_PASSWORD` (a password for your first sign-in). It needs the Starter plan, because the disk keeps the database and proof files.
 2. **Sign in.** Open the site and sign in with your admin email and `ADMIN_PASSWORD`. You are asked to choose your own password straight away.

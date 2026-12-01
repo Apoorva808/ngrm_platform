@@ -57,7 +57,8 @@
     if (!codes) {
       // Email and password only: one form, no codes.
       $('#codeBtns').hidden = true; $('#useCode').hidden = true; $('#pwForm').hidden = false;
-      $('#forgot').textContent = 'Forgot it? Ask your GRM admin for a temporary password' + (ctx.meta.operator && ctx.meta.operator.contact ? ' (' + ctx.meta.operator.contact + ')' : '') + '. You will choose a new one when you sign in.';
+      if (ctx.meta.emailOn) $('#forgot').innerHTML = 'Forgot it? <button class="btn-link" type="button" id="forgotBtn">Email me a link to choose a new one</button>';
+      else $('#forgot').textContent = 'Forgot it? Ask your GRM admin for a temporary password' + (ctx.meta.operator && ctx.meta.operator.contact ? ' (' + ctx.meta.operator.contact + ')' : '') + '. You will choose a new one when you sign in.';
       $('#how').textContent = 'Sign in with your email and password. This works the same for students, mentors, placement cells, employers, researchers and admins.';
     }
     if (ctx.meta.demoMode) N.api('GET', '/api/auth/demo-users').then(function (list) {
@@ -86,6 +87,13 @@
   $('#pwForm').addEventListener('submit', function (e) {
     e.preventDefault(); err('');
     N.api('POST', '/api/auth/password', { email: $('#email').value.trim(), password: $('#password').value }).then(function (r) { if (r.mustChange) location.href = 'account.html'; else go(r.user); }).catch(function (x) { err(x.message); });
+  });
+  // Forgotten password, when email is set up: a one-hour link to choose a new one. The answer never says whether the email has an account.
+  document.addEventListener('click', function (e) {
+    if (e.target.id !== 'forgotBtn') return;
+    var email = $('#email').value.trim(); err('');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err('Type your email above first, then press this again.'); $('#email').focus(); return; }
+    N.api('POST', '/api/auth/forgot', { email: email }).then(function () { $('#forgot').textContent = 'If ' + email + ' has a GRM account, a link to choose a new password is on its way. It works for one hour.'; }).catch(function (x) { err(x.message); });
   });
   $('#back').addEventListener('click', function () { $('#codeForm').hidden = true; $('#emailForm').hidden = false; $('#email').focus(); err(''); });
   document.addEventListener('click', function (e) {

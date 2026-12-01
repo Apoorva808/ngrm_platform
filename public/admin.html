@@ -13,6 +13,15 @@
 <main id="main" tabindex="-1">
 <div class="container stack">
   <section class="grid-4" id="kpis" aria-label="Account totals"></section>
+  <section class="card" aria-labelledby="plTitle">
+    <header><h2 id="plTitle">Pilot progress by college</h2><span class="small muted" id="plStamp"></span></header>
+    <div id="pilot"></div>
+    <p style="margin-top:0.75rem"><a class="btn btn-secondary btn-sm" href="/api/admin/pilot.csv">Download as a spreadsheet (CSV)</a></p>
+  </section>
+  <section class="card" aria-labelledby="fbTitle">
+    <header><h2 id="fbTitle">Messages from the Help page</h2><span class="small muted" id="fbCount"></span></header>
+    <div id="feedback"></div>
+  </section>
   <section class="card" aria-labelledby="actTitle">
     <header><h2 id="actTitle">Live activity</h2><span class="small muted" id="actStamp"></span></header>
     <div class="grid-4" id="actToday"></div>
@@ -36,6 +45,7 @@
     <header><h2 id="suTitle">Sign-up requests</h2><span class="small muted">Staff, employers and researchers who signed up and confirmed their email</span></header>
     <div id="signups"></div>
   </section>
+  <section class="card" id="guardianCard" hidden aria-labelledby="gwTitle"></section>
   <section class="card" aria-labelledby="volTitle">
     <header><h2 id="volTitle">Volunteer mentors</h2><span class="small muted">From industry, government and education; students ask for one</span></header>
     <div id="volunteers"></div>
@@ -51,9 +61,9 @@
         <div><button class="btn btn-primary" type="submit">Add people</button></div>
       </form>
       <div id="tempBox" hidden style="margin-top:1rem;border-top:1px solid var(--border);padding-top:0.9rem">
-        <h3 style="font-size:1rem">Temporary passwords</h3>
-        <p class="small">Give each person theirs privately. They are shown only now and are not kept in readable form. Each person chooses their own password at first sign-in.</p>
-        <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Temporary password</th></tr></thead><tbody id="tempRows"></tbody></table></div>
+        <h3 style="font-size:1rem" id="tempTitle">Temporary passwords</h3>
+        <p class="small" id="tempNote">Give each person theirs privately. They are shown only now and are not kept in readable form. Each person chooses their own password at first sign-in.</p>
+        <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th id="tempCol">Temporary password</th></tr></thead><tbody id="tempRows"></tbody></table></div>
         <div style="margin-top:0.6rem;display:flex;gap:0.6rem;flex-wrap:wrap"><button class="btn btn-secondary btn-sm" type="button" id="tempCopy">Copy the list</button><button class="btn btn-secondary btn-sm" type="button" id="tempHide">I have saved these. Hide them</button></div>
       </div>
     </section>
@@ -130,6 +140,11 @@
   </section>
   <section class="card" aria-labelledby="rTitle"><header><h2 id="rTitle">Recommendation rules</h2><span class="small muted">Changes apply on the student’s next page load</span></header>
     <div class="table-wrap"><table><thead><tr><th>Rule</th><th>Factor</th><th>Timing</th><th class="n">Threshold</th><th>Active</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="rules"></tbody></table></div></section>
+  <section class="card" aria-labelledby="bkTitle">
+    <header><h2 id="bkTitle">Backups</h2><span class="small muted" id="bkNote"></span></header>
+    <div id="bkList"></div>
+    <div style="margin-top:0.75rem"><button class="btn btn-secondary btn-sm" type="button" id="bkNow">Back up now</button></div>
+  </section>
   <section class="card" aria-labelledby="aTitle"><header><h2 id="aTitle">Audit log</h2><span class="small muted">Latest 100 events</span></header>
     <div class="table-wrap"><table><thead><tr><th>When (UTC)</th><th class="n">User ID</th><th>Action</th><th>Target</th></tr></thead><tbody id="audit"></tbody></table></div></section>
 </div>
@@ -185,8 +200,11 @@
     if (sv) { var tr = sv.closest('tr'); N.api('PUT', '/api/admin/library/programmes/' + encodeURIComponent(tr.dataset.prog), { label: N.$('[data-f="label"]', tr).value, years: +N.$('[data-f="years"]', tr).value, listed: N.$('[data-f="listed"]', tr).checked }).then(function () { return libOk('Programme saved.'); }).catch(libFail); }
   });
   var tempList = [];
-  function showTemp(list) {
+  function showTemp(list, links) {
     tempList = list; $('#tempBox').hidden = false;
+    $('#tempTitle').textContent = links ? 'Links to choose a password' : 'Temporary passwords';
+    $('#tempCol').textContent = links ? 'Link (works once)' : 'Temporary password';
+    $('#tempNote').textContent = links ? 'Each person has been emailed their link. If an email does not arrive, send them theirs another way, privately. They are shown only now.' : 'Give each person theirs privately. They are shown only now and are not kept in readable form. Each person chooses their own password at first sign-in.';
     $('#tempRows').innerHTML = list.map(function (p) { return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.email) + '</td><td class="num"><code>' + esc(p.password) + '</code></td></tr>'; }).join('');
     $('#tempBox').scrollIntoView({ block: 'nearest' });
   }
@@ -195,6 +213,39 @@
     var text = tempList.map(function (p) { return p.name + ', ' + p.email + ', ' + p.password; }).join('\n');
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { N.toast('Copied.'); }).catch(function () { N.toast('Could not copy. Select the table and copy it by hand.'); });
   });
+  function loadPilot() {
+    return N.api('GET', '/api/admin/pilot').then(function (p) {
+      var cols = [['students', 'Students'], ['consented', 'Consent given'], ['profiles', 'Profile filled'], ['withMentor', 'Have a mentor'], ['activeThisWeek', 'Active this week'], ['evidenceAdded', 'Evidence added'], ['evidenceVerified', 'Verified'], ['evidenceWaiting', 'Waiting for mentor'], ['minorsWaiting', 'Under 18, waiting for guardian'], ['mentors', 'Mentors']];
+      var tot = {}; cols.forEach(function (c) { tot[c[0]] = p.rows.reduce(function (a, r) { return a + r[c[0]]; }, 0); });
+      $('#pilot').innerHTML = p.rows.length ? '<div class="table-wrap"><table><thead><tr><th>College</th>' + cols.map(function (c) { return '<th class="n">' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        p.rows.map(function (r) { return '<tr><td>' + esc(r.college) + '<br><span class="small muted">' + esc(r.city || '') + '</span></td>' + cols.map(function (c) { return '<td class="n">' + r[c[0]] + '</td>'; }).join('') + '</tr>'; }).join('') +
+        '<tr><td><b>All colleges</b></td>' + cols.map(function (c) { return '<td class="n"><b>' + tot[c[0]] + '</b></td>'; }).join('') + '</tr></tbody></table></div>' +
+        (p.weeks.length ? '<p class="small muted" style="margin-top:0.6rem">New students by week: ' + p.weeks.map(function (w) { return new Date(w.from_day + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ' · ' + w.n; }).join(' &nbsp; ') + '</p>' : '')
+        : '<p class="small muted">No colleges yet. Add them under “Colleges and employers”.</p>';
+      $('#plStamp').textContent = 'Exact counts, for the pilot team only · updated ' + new Date(p.asOf).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    });
+  }
+  function loadFeedback() {
+    return N.api('GET', '/api/admin/feedback').then(function (list) {
+      var open = list.filter(function (f) { return f.status === 'new'; }).length;
+      $('#fbCount').textContent = open ? open + ' new' : 'Nothing new';
+      var KIND = { problem: 'Problem', question: 'Question', idea: 'Idea' };
+      $('#feedback').innerHTML = list.length ? list.slice(0, 30).map(function (f) {
+        return '<div class="ev"><div style="min-width:0"><b>' + KIND[f.kind] + '</b> · <span class="small">' + esc(f.name || 'Account removed') + (f.email ? ' (' + esc(f.email) + ')' : '') + ' · ' + esc(f.role || '') + (f.page ? ' · from ' + esc(f.page) : '') + ' · ' + new Date(f.created_at.replace(' ', 'T') + 'Z').toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</span>' +
+          '<p style="white-space:pre-wrap;margin:0.35rem 0 0">' + esc(f.message) + '</p></div><div class="side">' + (f.status === 'done' ? '<span class="chip success">Done</span> <button class="btn-link" type="button" data-fb="' + f.id + '" data-to="new">Reopen</button>' : '<button class="btn btn-secondary btn-sm" type="button" data-fb="' + f.id + '" data-to="done">Mark done</button>') + '</div></div>';
+      }).join('') : '<p class="small muted">No messages yet. Everyone can write from the Help page.</p>';
+    });
+  }
+  $('#feedback').addEventListener('click', function (e) { var b = e.target.closest('[data-fb]'); if (b) N.api('PATCH', '/api/admin/feedback/' + b.dataset.fb, { status: b.dataset.to }).then(loadFeedback).catch(fail); });
+  function loadBackups() {
+    return N.api('GET', '/api/admin/backups').then(function (b) {
+      $('#bkNow').hidden = !b.enabled;
+      if (!b.enabled) { $('#bkNote').textContent = 'Off on this server'; $('#bkList').innerHTML = '<p class="small muted">Backups are switched off here (BACKUPS=off), for example because the host takes its own disk snapshots. Check that it does.</p>'; return; }
+      $('#bkNote').textContent = 'Daily, kept ' + b.keepDays + ' days. Copy them off the server too';
+      $('#bkList').innerHTML = b.list.length ? '<div class="table-wrap"><table><thead><tr><th>Backup</th><th>Made</th><th class="n">Size</th></tr></thead><tbody>' + b.list.slice(0, 7).map(function (x) { return '<tr><td><code>' + esc(x.name) + '</code></td><td>' + new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</td><td class="n">' + (x.bytes / 1048576).toFixed(1) + ' MB</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="small muted">No backup yet. The first is made a minute after the server starts.</p>';
+    });
+  }
+  $('#bkNow').addEventListener('click', function () { var b = this; b.disabled = true; N.api('POST', '/api/admin/backups').then(function () { N.toast('Backup made.'); return loadBackups(); }).catch(fail).then(function () { b.disabled = false; }); });
   function loadSignups() {
     return N.api('GET', '/api/admin/signups').then(function (list) {
       $('#signups').innerHTML = list.length ? '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>College or company</th><th>Asked</th><th></th></tr></thead><tbody>' + list.map(function (s) {
@@ -255,9 +306,9 @@
     skillOptions(); loadCourses().catch(fail); loadFeed().catch(fail); loadOpenings().catch(fail);
     $('#op-kinds').innerHTML = Object.keys(meta.sourceKinds).map(function (k) { return '<label class="check"><input type="radio" name="opkind" value="' + k + '"> ' + esc(meta.sourceKinds[k].split(',')[0]) + '</label>'; }).join('');
     N.$$('input[name=opkind]').forEach(function (r) { r.addEventListener('change', function () { $('#op-agreedRow').hidden = !$('input[name=opkind][value=agency]').checked; }); });
-    loadVolunteers().catch(fail);
+    loadVolunteers().catch(fail); N.guardianWaiting($('#guardianCard'), meta);
     opRole = N.typeable($('#op-role'), { kind: 'role', meta: meta, note: $('#op-roleNote'), onPick: function () {} });
-    loadActivity().catch(fail); N.live(loadActivity, 30); loadPeople().catch(fail); loadSignups().catch(fail); N.live(loadSignups, 30); loadLibrary().catch(fail); loadRules().catch(fail); loadAudit().catch(fail); });
+    loadActivity().catch(fail); N.live(loadActivity, 30); loadBackups().catch(fail); loadPilot().catch(fail); N.live(loadPilot, 60); loadFeedback().catch(fail); loadPeople().catch(fail); loadSignups().catch(fail); N.live(loadSignups, 30); loadLibrary().catch(fail); loadRules().catch(fail); loadAudit().catch(fail); });
 
   // A line can name a college that itself contains a comma ("Sample College, Bengaluru"), so read
   // name, email and role from the start, the mentor email from the end, and treat the middle as the college.
@@ -273,7 +324,7 @@
     e.preventDefault(); var err = $('#p-err');
     var rows = $('#p-rows').value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean).map(parseLine);
     if (!rows.length) { err.hidden = false; err.textContent = 'Add at least one line.'; return; }
-    N.api('POST', '/api/admin/users', { rows: rows }).then(function (r) { err.hidden = true; $('#p-rows').value = ''; N.toast('Added ' + r.added + (r.added === 1 ? ' person.' : ' people.') + (r.passwords ? ' Their temporary passwords are listed below.' : ' They can sign in with their email.')); if (r.passwords) showTemp(r.passwords); loadPeople(); loadAudit(); })
+    N.api('POST', '/api/admin/users', { rows: rows }).then(function (r) { err.hidden = true; $('#p-rows').value = ''; N.toast('Added ' + r.added + (r.added === 1 ? ' person.' : ' people.') + (r.passwords ? ' Their temporary passwords are listed below.' : r.invites ? ' Each has been emailed a link to choose a password.' : ' They can sign in with their email.')); if (r.passwords) showTemp(r.passwords); if (r.invites) showTemp(r.invites.map(function (x) { return { name: x.name, email: x.email, password: x.link }; }), true); loadPeople(); loadAudit(); })
       .catch(function (x) { err.hidden = false; err.textContent = x.message; });
   });
   $('#feedForm').addEventListener('submit', function (e) {
@@ -359,7 +410,7 @@
     if (rs) {
       if (armed !== rs) { if (armed) armed.textContent = armed.hasAttribute('data-reset') ? 'Reset password' : 'Remove'; armed = rs; rs.textContent = 'Click again to reset ' + rs.dataset.name + '’s password'; return; }
       armed = null;
-      N.api('POST', '/api/admin/users/' + rs.dataset.reset + '/reset-password').then(function (r) { rs.textContent = 'Reset password'; N.toast('Password reset for ' + r.name + '.'); showTemp([r]); loadAudit(); }).catch(fail);
+      N.api('POST', '/api/admin/users/' + rs.dataset.reset + '/reset-password').then(function (r) { rs.textContent = 'Reset password'; N.toast(r.emailed ? r.name + ' has been emailed a link to choose a new password.' : 'Password reset for ' + r.name + '.'); if (r.link) showTemp([{ name: r.name, email: r.email, password: r.link }], true); else showTemp([r]); loadAudit(); }).catch(fail);
       return;
     }
     var rm = e.target.closest('[data-remove]');

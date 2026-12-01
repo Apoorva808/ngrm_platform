@@ -30,6 +30,8 @@ function createApp(db, opts = {}) {
   const feeds = opts.feeds || makeFeeds(h);
   // The AI first look at proof files. Tests pass their own; in the browser demo it is switched off.
   const proofChecker = opts.proofChecker || ai.checkProof;
+  // Daily backups (server/backup.js). Started by index.js; tests and the browser demo pass none.
+  const backups = opts.backups || null;
   const app = express();
 
   // ---------- Basics ----------
@@ -49,6 +51,17 @@ function createApp(db, opts = {}) {
   app.use(express.json({ limit: '100kb' }));
   app.use((err, req, res, next) => (err && err.type === 'entity.too.large' ? res.status(413).json({ error: /\/file$/.test(req.path) ? 'That file is larger than 5 MB.' : 'That request is too large.' }) : err && err.type === 'entity.parse.failed' ? res.status(400).json({ error: 'The request could not be read. Refresh the page and try again.' }) : next(err)));
   app.use((req, res, next) => { req.token = readCookie(req, COOKIE); req.user = auth.userFromToken(req.token); next(); });
+  // A ceiling on requests, so one browser or script cannot overload the server. Counted per signed-in person (a whole
+  // college can share one network address), or per address when signed out. Generous: pages refresh every 30 seconds.
+  const LIMIT_WINDOW = 5 * 60 * 1000, LIMIT_USER = opts.requestLimit || 900, LIMIT_ANON = Math.round((opts.requestLimit || 900) / 2);
+  const reqHits = new Map();
+  app.use('/api', (req, res, next) => {
+    const key = req.user ? 'u' + req.user.id : 'a' + (req.ip || 'unknown'), now = Date.now();
+    let e = reqHits.get(key); if (!e || now - e.start > LIMIT_WINDOW) { e = { start: now, n: 0 }; reqHits.set(key, e); }
+    if (++e.n > (req.user ? LIMIT_USER : LIMIT_ANON)) { res.set('Retry-After', String(Math.ceil((e.start + LIMIT_WINDOW - now) / 1000))); return fail(res, 429, 'Too many requests in a short time. Wait a few minutes and try again.'); }
+    if (reqHits.size > 20000) for (const [k, v] of reqHits) if (now - v.start > LIMIT_WINDOW) reqHits.delete(k);
+    next();
+  });
 
   const fail = (res, status, message) => res.status(status).json({ error: message });
   const need = (...roles) => (req, res, next) => {
@@ -67,6 +80,18 @@ function createApp(db, opts = {}) {
     const out = {}; for (const k of Object.keys(D.CONSENT_PURPOSES)) out[k] = false;
     out.isAdult = true; out.guardianName = null;
     for (const r of rows) { out[r.purpose] = !!r.granted; if (r.is_adult !== null) { out.isAdult = !!r.is_adult; out.guardianName = r.guardian_name; } }
+    // Under 18: a choice takes effect only once a parent or guardian has confirmed it (DPDP Rules 2025, rule 10).
+    if (!out.isAdult) {
+      const g = h.get("SELECT * FROM guardian_consents WHERE student_id = ? AND status = 'confirmed' ORDER BY id DESC LIMIT 1", userId);
+      const p = h.get("SELECT * FROM guardian_consents WHERE student_id = ? AND status = 'pending' AND expires_at > ? ORDER BY id DESC LIMIT 1", userId, Date.now());
+      const allowed = g ? parse(g.purposes_json, []) : [];
+      out.own = {};
+      for (const k of Object.keys(D.CONSENT_PURPOSES)) { out.own[k] = out[k]; out[k] = out[k] && allowed.includes(k); }
+      const last = g || p;
+      out.guardian = { status: g ? 'confirmed' : p ? 'pending' : 'none', name: last ? last.guardian_name : out.guardianName, relationship: last ? last.relationship : null,
+        method: g ? g.method : null, allowed, confirmedAt: g ? g.confirmed_at : null, pendingSince: p ? p.created_at : null, pendingExpires: p ? p.expires_at : null,
+        emailedTo: p && p.guardian_email ? p.guardian_email.replace(/^(.).*?(@.*)$/, '$1…$2') : null };
+    }
     return out;
   }
   const hasConsent = (userId, purpose) => consents(userId)[purpose] === true;
@@ -461,16 +486,80 @@ function createApp(db, opts = {}) {
     h.run('DELETE FROM custom_programmes WHERE id = ?', req.params.id); audit(req.user.id, 'admin.programme_removed', req.params.id); loadLibrary(); res.json({ ok: true });
   });
 
+  // For the host's health check: the database answers and the newest backup is recent.
+  const startedAt = Date.now();
+  app.get('/api/health', (req, res) => {
+    let dbOk = false; try { dbOk = h.get('SELECT 1 AS ok').ok === 1; } catch {}
+    const last = backups ? backups.list()[0] : null;
+    res.status(dbOk ? 200 : 503).json({ ok: dbOk, database: dbOk ? 'ok' : 'not answering', uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+      lastBackup: last ? last.at : null, backupOverdue: backups ? !last || Date.now() - Date.parse(last.at) > 26 * 36e5 : null });
+  });
+  app.get('/api/admin/backups', need('admin'), (req, res) => res.json({ enabled: !!backups, folder: backups ? backups.dir : null, keepDays: Number(process.env.BACKUP_KEEP_DAYS || 14), list: backups ? backups.list().slice(0, 30) : [] }));
+  app.post('/api/admin/backups', need('admin'), (req, res) => {
+    if (!backups) return fail(res, 400, 'Backups are off on this server.');
+    try { const r = backups.run(); audit(req.user.id, 'admin.backup_made', r && r.name); res.status(201).json(r); } catch (e) { console.error('Backup failed:', e.message); fail(res, 500, 'The backup failed. See the server log.'); }
+  });
+
   app.get('/api/meta', (req, res) => res.json({
     formulaVersion: D.FORMULA_VERSION, minGroup: D.MIN_GROUP, factors: D.FACTORS, groups: D.GROUPS, transversal: D.TRANSVERSAL, half: D.HALF,
     ipip: D.IPIP.map((x) => x.t), ipipScale: D.IPIP_SCALE, traitNames: D.TRAIT_NAMES, ...libraryFor(req.user), fitLabels: L.FIT_LABEL,
-    evidenceTypes: D.EVIDENCE_TYPES, slots: D.SLOTS, consentPurposes: D.CONSENT_PURPOSES, sectors: D.SECTORS, sessionKinds: D.SESSION_KINDS, sourceKinds: D.SOURCE_KINDS, demoMode, signUp: signUpOpen, emailCodes,
+    evidenceTypes: D.EVIDENCE_TYPES, slots: D.SLOTS, consentPurposes: D.CONSENT_PURPOSES, sectors: D.SECTORS, sessionKinds: D.SESSION_KINDS, sourceKinds: D.SOURCE_KINDS, demoMode, signUp: signUpOpen, emailCodes, emailOn: mailOn,
     // Who runs this pilot and whom to contact about personal data (shown on the privacy notice).
     operator: { name: String(process.env.ORG_NAME || '').slice(0, 120) || null, contact: String(process.env.PRIVACY_CONTACT || '').slice(0, 160) || null },
   }));
 
   const ORG_ROLES = { student: 'institution', mentor: 'institution', college_admin: 'institution', employer: 'employer' };
   const mailNotice = opts.sendNotice || ((to, subject, text) => { if (mail.provider()) mail.sendNotice(to, subject, text).catch((e) => console.error('Could not send an email:', e.message)); });
+  const mailOn = !!(opts.sendNotice || mail.provider());
+
+  // ---------- Links to choose a password (invitations and resets) ----------
+  const LINK_HOURS = { invite: 7 * 24, reset: 1 };
+  const linkHash = (t) => crypto.createHash('sha256').update('pwlink:' + String(t)).digest('hex');
+  function sendPasswordLink(req, user, purpose) {
+    const token = crypto.randomBytes(24).toString('base64url');
+    h.run('DELETE FROM password_links WHERE user_id = ? AND (used_at IS NOT NULL OR expires_at < ?)', user.id, Date.now());
+    h.run('INSERT INTO password_links (token_hash, user_id, purpose, expires_at) VALUES (?, ?, ?, ?)', linkHash(token), user.id, purpose, Date.now() + LINK_HOURS[purpose] * 36e5);
+    const link = publicBase(req) + '/set-password.html#t=' + token;
+    const first = String(user.name || '').split(' ')[0] || 'there';
+    if (purpose === 'invite') mailNotice(user.email, 'Your GRM account is ready', `Hello ${first},\n\nAn account on GRM, the Graduate Readiness Mission, has been made for you. Choose your password here:\n\n${link}\n\nThe link works for 7 days and only once. Then sign in with ${user.email} and your password.\n\n` + (process.env.ORG_NAME || 'GRM'));
+    else mailNotice(user.email, 'Choose a new GRM password', `Hello ${first},\n\nSomeone asked to reset the password for ${user.email} on GRM. If it was you, choose a new one here:\n\n${link}\n\nThe link works for one hour and only once. If you did not ask, ignore this email; your password has not changed.\n\n` + (process.env.ORG_NAME || 'GRM'));
+    audit(user.id, 'auth.password_link_sent', purpose);
+    return link;
+  }
+  function passwordLinkRow(token) {
+    if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
+    const r = h.get('SELECT * FROM password_links WHERE token_hash = ?', linkHash(token));
+    return r && !r.used_at && r.expires_at > Date.now() ? r : null;
+  }
+  // Forgotten password. The answer is the same whether or not the email has an account.
+  app.post('/api/auth/forgot', (req, res) => {
+    if (!mailOn) return fail(res, 404, 'Ask your GRM admin to reset your password.');
+    if (ipLimited(req, res, 'forgot', 20)) return;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'Enter the email you sign in with.');
+    const u = h.get('SELECT id, name, email FROM users WHERE email = ?', email);
+    if (u && h.get("SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ? AND action = 'auth.password_link_sent' AND target = 'reset' AND at > datetime('now', '-1 hour')", u.id).n < 3) sendPasswordLink(req, u, 'reset');
+    res.json({ sent: true });
+  });
+  app.post('/api/auth/link/check', (req, res) => {
+    if (ipLimited(req, res, 'pwlink', 60)) return;
+    const r = passwordLinkRow(req.body?.token);
+    if (!r) return fail(res, 404, 'This link has expired or has been used. Ask for a new one from the sign-in page, or ask your GRM admin.');
+    const u = h.get('SELECT name, email FROM users WHERE id = ?', r.user_id);
+    res.json({ purpose: r.purpose, name: u.name.split(' ')[0], email: u.email });
+  });
+  app.post('/api/auth/link/use', (req, res) => {
+    if (ipLimited(req, res, 'pwlink', 60)) return;
+    const r = passwordLinkRow(req.body?.token);
+    if (!r) return fail(res, 404, 'This link has expired or has been used. Ask for a new one from the sign-in page, or ask your GRM admin.');
+    const u = h.get('SELECT * FROM users WHERE id = ?', r.user_id);
+    const done = auth.setPassword(u, req.body?.password);
+    if (done.error) return fail(res, 400, done.error);
+    h.run("UPDATE password_links SET used_at = datetime('now') WHERE user_id = ? AND used_at IS NULL", u.id);
+    h.run('DELETE FROM login_failures WHERE email = ?', u.email);
+    setCookie(res, auth.startSession(u.id, 'password'));
+    res.json({ user: { id: u.id, name: u.name, role: u.role } });
+  });
 
   // ---------- Auth ----------
   // Per-address limit too, so one sender cannot flood many inboxes with codes (30 an hour).
@@ -607,6 +696,130 @@ function createApp(db, opts = {}) {
     res.json(consents(req.user.id));
   });
   const needConsent = (purpose) => (req, res, next) => (hasConsent(req.user.id, purpose) ? next() : fail(res, 403, 'consent_required:' + purpose));
+
+  // ---------- Guardian consent for students under 18 ----------
+  // The student asks; the guardian confirms through a one-time link (emailed when email is set up, and always shown to
+  // the student to send on WhatsApp or SMS), or the college records a signed paper form.
+  const GUARDIAN_LINK_DAYS = 14;
+  const tokenHash = (t) => crypto.createHash('sha256').update('guardian:' + String(t)).digest('hex');
+  const publicBase = (req) => String(process.env.PUBLIC_URL || (req.protocol + '://' + req.get('host'))).replace(/\/+$/, '');
+  const minorOnRecord = (userId) => consents(userId).isAdult === false;
+  // When a guardian withdraws (or allows less), uses that need the consent stop and their extra data goes, as when a student withdraws.
+  function dropDisallowed(userId) {
+    const c = consents(userId);
+    if (!c.psychometric) scrubPsychometric(userId);
+    if (!c.ai_proof_check) h.run('UPDATE evidence SET ai_check_json = NULL WHERE user_id = ?', userId);
+    if (!c.ai_wording) h.run('UPDATE recommendation_states SET ai_text = NULL, ai_source_hash = NULL WHERE user_id = ?', userId);
+    if (!c.introductions) h.run('UPDATE profiles SET opt_in_intros = 0 WHERE user_id = ?', userId);
+  }
+  app.post('/api/me/guardian', need('student'), (req, res) => {
+    if (!minorOnRecord(req.user.id)) return fail(res, 400, 'Guardian consent is only for students under 18. Change your answer to “Are you 18 or older?” first.');
+    const b = req.body || {}, name = L.clean(b.name, 120), relationship = L.clean(b.relationship, 40), email = String(b.email || '').trim().toLowerCase();
+    if (!name || name.length < 2) return fail(res, 400, 'Enter your parent or guardian’s full name.');
+    if (!relationship) return fail(res, 400, 'Say how they are related to you, for example mother, father or guardian.');
+    if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)) return fail(res, 400, 'That email address does not look right. Leave it empty to share the link yourself.');
+    if (email && email === req.user.email) return fail(res, 400, 'Use your parent or guardian’s own email, not yours.');
+    const today = h.get("SELECT COUNT(*) AS n FROM guardian_consents WHERE student_id = ? AND method = 'link' AND created_at > datetime('now', '-1 day')", req.user.id).n;
+    if (today >= 5) return fail(res, 429, 'You have made five guardian links today. Use the latest one, or try again tomorrow.');
+    const token = crypto.randomBytes(24).toString('base64url');
+    h.tx(() => {
+      h.run("UPDATE guardian_consents SET status = 'replaced', token_hash = NULL WHERE student_id = ? AND status = 'pending'", req.user.id);
+      h.run("INSERT INTO guardian_consents (student_id, guardian_name, guardian_email, relationship, method, token_hash, expires_at, status) VALUES (?, ?, ?, ?, 'link', ?, ?, 'pending')",
+        req.user.id, name, email || null, relationship, tokenHash(token), Date.now() + GUARDIAN_LINK_DAYS * 864e5);
+    });
+    const link = publicBase(req) + '/guardian.html#t=' + token;
+    const inst = req.user.institution_id ? h.get('SELECT name FROM institutions WHERE id = ?', req.user.institution_id) : null;
+    let emailed = false;
+    if (email && (opts.sendNotice || mail.provider())) {
+      mailNotice(email, `Your consent is needed for ${req.user.name.split(' ')[0]} to use GRM`,
+        `Dear ${name},\n\n${req.user.name}${inst ? ' at ' + inst.name : ''} wants to use GRM, the Graduate Readiness Mission: a service that shows students how ready they are for work and helps them plan.\n\n` +
+        `Because they are under 18, the law needs your consent first. Please read what GRM would store, and say yes or no to each use, here:\n\n${link}\n\n` +
+        `The link works for ${GUARDIAN_LINK_DAYS} days. If you do not know this student, ignore this email.\n\n` + (process.env.ORG_NAME ? `${process.env.ORG_NAME}` + (process.env.PRIVACY_CONTACT ? ` · ${process.env.PRIVACY_CONTACT}` : '') : 'GRM'));
+      emailed = true;
+    }
+    audit(req.user.id, 'guardian.requested', emailed ? 'emailed' : 'link');
+    res.json({ link, emailed, expiresInDays: GUARDIAN_LINK_DAYS, consents: consents(req.user.id) });
+  });
+  // What the guardian sees. The token travels in the request body, never in a web address that ends up in logs.
+  function guardianRow(token, includeConfirmed) {
+    if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
+    const g = h.get('SELECT * FROM guardian_consents WHERE token_hash = ?', tokenHash(token));
+    if (!g || g.expires_at < Date.now()) return null;
+    if (g.status === 'pending' || (includeConfirmed && g.status === 'confirmed')) return g;
+    return null;
+  }
+  app.post('/api/guardian/lookup', (req, res) => {
+    if (ipLimited(req, res, 'guardian', 120)) return;
+    const g = guardianRow(req.body?.token, true);
+    if (!g) return fail(res, 404, 'This link has expired or was replaced by a newer one. Ask the student to send you a new link.');
+    const st = h.get('SELECT u.name, i.name AS college FROM users u LEFT JOIN institutions i ON i.id = u.institution_id WHERE u.id = ?', g.student_id);
+    if (!st) return fail(res, 404, 'This student’s account no longer exists.');
+    const own = consents(g.student_id).own || {};
+    res.json({ student: { name: st.name, college: st.college }, guardian: { name: g.guardian_name, relationship: g.relationship }, status: g.status,
+      purposes: Object.entries(D.CONSENT_PURPOSES).map(([k, text]) => ({ key: k, text, studentChose: !!own[k], allowed: g.status === 'confirmed' ? parse(g.purposes_json, []).includes(k) : null })),
+      operator: { name: process.env.ORG_NAME || null, contact: process.env.PRIVACY_CONTACT || null } });
+  });
+  app.post('/api/guardian/confirm', (req, res) => {
+    if (ipLimited(req, res, 'guardian', 120)) return;
+    const b = req.body || {}, g = guardianRow(b.token, true);
+    if (!g) return fail(res, 404, 'This link has expired or was replaced by a newer one. Ask the student to send you a new link.');
+    if (b.declareAdult !== true || b.declareGuardian !== true) return fail(res, 400, 'Please confirm both statements: that you are 18 or older, and that you are this student’s parent or lawful guardian.');
+    const name = L.clean(b.guardianName, 120); if (!name || name.length < 2) return fail(res, 400, 'Type your full name as your signature.');
+    const allowed = Object.keys(D.CONSENT_PURPOSES).filter((k) => b.purposes && b.purposes[k] === true);
+    h.tx(() => {
+      h.run("UPDATE guardian_consents SET status = 'replaced', token_hash = NULL WHERE student_id = ? AND status = 'confirmed' AND id != ?", g.student_id, g.id);
+      // The link stays usable for a year, so the guardian can come back and change or withdraw consent.
+      h.run("UPDATE guardian_consents SET status = 'confirmed', guardian_name = ?, purposes_json = ?, declared_adult = 1, confirmed_at = datetime('now'), expires_at = ? WHERE id = ?",
+        name, JSON.stringify(allowed), Date.now() + 365 * 864e5, g.id);
+    });
+    dropDisallowed(g.student_id);
+    audit(null, 'guardian.confirmed', g.student_id + ':' + (allowed.join(',') || 'none'));
+    res.json({ ok: true, allowed });
+  });
+  app.post('/api/guardian/withdraw', (req, res) => {
+    if (ipLimited(req, res, 'guardian', 120)) return;
+    const g = guardianRow(req.body?.token, true);
+    if (!g) return fail(res, 404, 'This link has expired or was replaced by a newer one.');
+    h.run("UPDATE guardian_consents SET status = 'withdrawn', token_hash = NULL, purposes_json = '[]' WHERE id = ?", g.id);
+    dropDisallowed(g.student_id);
+    audit(null, 'guardian.withdrawn', g.student_id);
+    res.json({ ok: true });
+  });
+  // Students under 18 still waiting for a guardian: a college mentor sees their own mentees, an admin sees everyone. Names only.
+  app.get('/api/guardian/waiting', need('mentor', 'admin'), (req, res) => {
+    const ids = req.user.role === 'admin'
+      ? h.all("SELECT id FROM users WHERE role = 'student'").map((x) => x.id)
+      : h.all('SELECT l.student_id AS id FROM mentor_links l JOIN users s ON s.id = l.student_id WHERE l.mentor_id = ? AND s.institution_id = ?', req.user.id, req.user.institution_id || -1).map((x) => x.id);
+    const out = [];
+    for (const id of ids) {
+      const c = consents(id); if (c.isAdult !== false || c.guardian.status === 'confirmed') continue;
+      const u = h.get('SELECT u.id, u.name, i.name AS college FROM users u LEFT JOIN institutions i ON i.id = u.institution_id WHERE u.id = ?', id);
+      out.push({ id: u.id, name: u.name, college: u.college, guardian: c.guardian.name, relationship: c.guardian.relationship, status: c.guardian.status, since: c.guardian.pendingSince });
+    }
+    res.json(out);
+  });
+  // A signed paper form, recorded by the student's college mentor or an admin. The form itself stays with the college.
+  app.post('/api/guardian/paper', need('mentor', 'admin'), (req, res) => {
+    const b = req.body || {}, sid = Number(b.studentId);
+    const st = h.get("SELECT * FROM users WHERE id = ? AND role = 'student'", sid);
+    if (!st) return fail(res, 404, 'Student not found.');
+    if (req.user.role === 'mentor' && !(isMentee(req.user.id, sid) && req.user.institution_id && req.user.institution_id === st.institution_id))
+      return fail(res, 403, 'Only the student’s own college mentor can record a paper form.');
+    if (!minorOnRecord(sid)) return fail(res, 400, 'This student has said they are 18 or older.');
+    const name = L.clean(b.guardianName, 120), relationship = L.clean(b.relationship, 40);
+    if (!name || name.length < 2 || !relationship) return fail(res, 400, 'Enter the guardian’s name and relationship as written on the signed form.');
+    if (b.formSeen !== true) return fail(res, 400, 'Confirm that you have the signed form in hand.');
+    const allowed = Object.keys(D.CONSENT_PURPOSES).filter((k) => b.purposes && b.purposes[k] === true);
+    if (!allowed.includes('profile')) return fail(res, 400, 'The form must allow the first use (the student’s profile) for GRM to work. If the guardian said no, record nothing.');
+    h.tx(() => {
+      h.run("UPDATE guardian_consents SET status = 'replaced', token_hash = NULL WHERE student_id = ? AND status IN ('pending','confirmed')", sid);
+      h.run("INSERT INTO guardian_consents (student_id, guardian_name, relationship, method, status, purposes_json, declared_adult, recorded_by, confirmed_at) VALUES (?, ?, ?, 'paper', 'confirmed', ?, 1, ?, datetime('now'))",
+        sid, name, relationship, JSON.stringify(allowed), req.user.id);
+    });
+    dropDisallowed(sid);
+    audit(req.user.id, 'guardian.paper_recorded', sid);
+    res.json({ ok: true, allowed });
+  });
 
   // ---------- Student: profile and score ----------
   const inWords = (row) => ({ goal: row.goal || '', interests: row.interests || '', cities: row.cities || '', ownSkills: parse(row.own_skills_json, []) });
@@ -948,6 +1161,7 @@ function createApp(db, opts = {}) {
     audit(id, 'data.exported');
     res.json({ exportedAt: new Date().toISOString(), account: { name: req.user.name, email: req.user.email },
       consents: h.all('SELECT purpose, granted, is_adult, guardian_name, created_at FROM consents WHERE user_id = ? ORDER BY id', id),
+      guardianConsents: h.all('SELECT guardian_name, relationship, method, status, purposes_json, confirmed_at, created_at FROM guardian_consents WHERE student_id = ? ORDER BY id', id),
       profile: profileRow(id) ? toDomain(profileRow(id)) : null, evidence: evidenceOf(id),
       scoreRuns: h.all('SELECT formula_version, inputs_json, factors_json, index_value, created_at FROM score_runs WHERE user_id = ? ORDER BY id', id)
         .map((r) => ({ formulaVersion: r.formula_version, inputs: parse(r.inputs_json, {}), factors: parse(r.factors_json, {}), index: r.index_value, recordedAt: r.created_at })),
@@ -1052,6 +1266,62 @@ function createApp(db, opts = {}) {
       waiting: { evidence: h.get("SELECT COUNT(*) AS n FROM evidence WHERE status = 'pending'").n, proof: h.get("SELECT COUNT(*) AS n FROM evidence WHERE status = 'needs_proof'").n },
       asOf: new Date().toISOString() });
   });
+  // ---------- Feedback from the Help page ----------
+  app.post('/api/feedback', need(), (req, res) => {
+    const b = req.body || {}, kind = String(b.kind || ''), message = String(b.message || '').replace(/\r/g, '').trim().slice(0, 2000);
+    if (!['problem', 'question', 'idea'].includes(kind)) return fail(res, 400, 'Choose whether this is a problem, a question or an idea.');
+    if (message.length < 5) return fail(res, 400, 'Write a few words about it.');
+    if (h.get("SELECT COUNT(*) AS n FROM feedback WHERE user_id = ? AND created_at > datetime('now', '-1 day')", req.user.id).n >= 20) return fail(res, 429, 'You have sent 20 messages today. Thank you; please try again tomorrow.');
+    const page = String(b.page || '').replace(/[^a-z0-9.-]/gi, '').slice(0, 60) || null;
+    h.run('INSERT INTO feedback (user_id, role, kind, page, message) VALUES (?, ?, ?, ?, ?)', req.user.id, req.user.role, kind, page, message);
+    audit(req.user.id, 'feedback.sent', kind);
+    res.status(201).json({ ok: true });
+  });
+  app.get('/api/admin/feedback', need('admin'), (req, res) => res.json(h.all(`SELECT f.id, f.kind, f.page, f.message, f.status, f.created_at, f.role, u.name, u.email
+    FROM feedback f LEFT JOIN users u ON u.id = f.user_id ORDER BY f.status = 'done', f.id DESC LIMIT 200`)));
+  app.patch('/api/admin/feedback/:id', need('admin'), (req, res) => {
+    const status = req.body?.status === 'done' ? 'done' : 'new';
+    if (!h.run('UPDATE feedback SET status = ? WHERE id = ?', status, +req.params.id).changes) return fail(res, 404, 'Not found.');
+    res.json({ ok: true, status });
+  });
+
+  // ---------- Pilot progress, for the team running the pilot ----------
+  // Counts by college: who has signed up, given consent, filled a profile, has a mentor, was active this week, and
+  // how much evidence is waiting for mentors. These are the team's own operational figures, not shown to colleges.
+  function pilotFigures() {
+    // Live: real people only. In demo mode the sample people count, so the table has something to show.
+    const real = demoMode ? '' : ' AND is_sample = 0';
+    const insts = h.all('SELECT id, name, city FROM institutions WHERE pending = 0 ORDER BY name');
+    const rows = insts.map((i) => {
+      const ids = h.all(`SELECT id FROM users WHERE role = 'student' AND institution_id = ?${real}`, i.id).map((x) => x.id);
+      const inList = ids.length ? `(${ids.join(',')})` : '(-1)';
+      let consented = 0, minorsWaiting = 0;
+      for (const id of ids) { const c = consents(id); if (c.profile) consented++; if (c.isAdult === false && c.guardian && c.guardian.status !== 'confirmed') minorsWaiting++; }
+      const n = (sql) => h.get(sql).n;
+      return { college: i.name, city: i.city, students: ids.length, consented,
+        profiles: n(`SELECT COUNT(*) AS n FROM profiles WHERE user_id IN ${inList}`),
+        withMentor: n(`SELECT COUNT(DISTINCT l.student_id) AS n FROM mentor_links l JOIN users m ON m.id = l.mentor_id WHERE l.student_id IN ${inList} AND m.institution_id = ${i.id}`),
+        activeThisWeek: n(`SELECT COUNT(DISTINCT user_id) AS n FROM audit_log WHERE at > datetime('now', '-7 days') AND user_id IN ${inList}`),
+        scoresRecorded: n(`SELECT COUNT(*) AS n FROM score_runs WHERE user_id IN ${inList}`),
+        evidenceAdded: n(`SELECT COUNT(*) AS n FROM evidence WHERE user_id IN ${inList} AND type != 'assessment'`),
+        evidenceVerified: n(`SELECT COUNT(*) AS n FROM evidence WHERE user_id IN ${inList} AND type != 'assessment' AND status = 'verified'`),
+        evidenceWaiting: n(`SELECT COUNT(*) AS n FROM evidence WHERE user_id IN ${inList} AND status = 'pending'`),
+        minorsWaiting,
+        mentors: n(`SELECT COUNT(*) AS n FROM users WHERE role = 'mentor' AND institution_id = ${i.id}${real}`) };
+    });
+    const weeks = h.all(`SELECT strftime('%Y-%W', created_at) AS week, MIN(date(created_at)) AS from_day, COUNT(*) AS n FROM users WHERE role = 'student'${real} AND created_at > datetime('now', '-56 days') GROUP BY week ORDER BY week`);
+    return { rows, weeks, feedbackNew: h.get("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'").n, asOf: new Date().toISOString() };
+  }
+  app.get('/api/admin/pilot', need('admin'), (req, res) => res.json(pilotFigures()));
+  app.get('/api/admin/pilot.csv', need('admin'), (req, res) => {
+    const f = pilotFigures(), cols = ['college', 'city', 'students', 'consented', 'profiles', 'withMentor', 'activeThisWeek', 'scoresRecorded', 'evidenceAdded', 'evidenceVerified', 'evidenceWaiting', 'minorsWaiting', 'mentors'];
+    // Cells that start with = + - @ are prefixed so a spreadsheet does not run them as formulas.
+    const cell = (v) => { let t = String(v ?? ''); if (/^[=+\-@]/.test(t)) t = "'" + t; return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    audit(req.user.id, 'admin.pilot_exported');
+    res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="grm-pilot-${new Date().toISOString().slice(0, 10)}.csv"`)
+      .send([cols.join(',')].concat(f.rows.map((r) => cols.map((c) => cell(r[c])).join(','))).join('\n') + '\n');
+  });
+
   // Placement cell: their own college over the last 7 days, hidden under 5 and rounded to 5 like every other college figure.
   app.get('/api/college/activity', need('college_admin', 'mentor'), atCollege, (req, res) => {
     const scope = " AND user_id IN (SELECT id FROM users WHERE role = 'student' AND institution_id = ?)", inst = [req.user.institution_id];
@@ -1465,7 +1735,12 @@ function createApp(db, opts = {}) {
     for (const r of clean) if (r.role === 'student') giveMentor(r.id);
     for (const inst of new Set(clean.filter((r) => r.role === 'mentor').map((r) => h.get('SELECT institution_id FROM users WHERE id = ?', r.id).institution_id))) shareOut(inst);
     audit(req.user.id, 'admin.users_added', clean.length);
-    // Without emailed codes, each new person gets a temporary password for the admin to hand over. It is shown only here.
+    // With email set up (and no codes), each new person is emailed a link to choose their password; the admin also sees the
+    // links, to send another way if an email does not arrive. Without email, each gets a temporary password to hand over.
+    if (!emailCodes && mailOn) {
+      const invites = clean.map((r) => ({ name: r.name, email: r.email, link: sendPasswordLink(req, r, 'invite') }));
+      return res.status(201).json({ added: clean.length, invites });
+    }
     const passwords = emailCodes ? undefined : clean.map((r) => ({ name: r.name, email: r.email, password: auth.setTempPassword(r.id) }));
     res.status(201).json({ added: clean.length, passwords });
   });
@@ -1474,9 +1749,11 @@ function createApp(db, opts = {}) {
     const u = h.get('SELECT id, name, email FROM users WHERE id = ?', +req.params.id);
     if (!u) return fail(res, 404, 'Not found.');
     if (u.id === req.user.id) return fail(res, 400, 'Change your own password on your Account page.');
-    const password = auth.setTempPassword(u.id);
     h.run('DELETE FROM login_failures WHERE email = ?', u.email);
     audit(req.user.id, 'admin.password_reset', u.id);
+    // With email set up, the person gets a link to choose a new password; the old one keeps working until they do.
+    if (mailOn) return res.json({ name: u.name, email: u.email, link: sendPasswordLink(req, u, 'reset'), emailed: true });
+    const password = auth.setTempPassword(u.id);
     res.json({ name: u.name, email: u.email, password });
   });
 

@@ -42,10 +42,20 @@ const mailer = require('./mail').provider();
 if (!codes) console.log('Sign-in is by email and password. No codes are emailed (set EMAIL_CODES=on to add them).');
 else console.log(mailer ? `Emailed codes are on, sent through ${mailer}.` : 'EMAIL_CODES=on but no email provider is set (MAIL_FROM plus RESEND_API_KEY or BREVO_API_KEY).' + (production ? ' Codes cannot be delivered until one is set.' : ' Codes appear in this log.'));
 const port = Number(process.env.PORT) || 3000;
-const app = createApp(db);
+// Daily backups beside the database, unless BACKUPS=off (for example when the host already snapshots the disk hourly).
+const backups = process.env.BACKUPS === 'off' ? null : require('./backup').makeBackups(db);
+if (backups) { backups.schedule(); console.log(`Daily backups go to ${backups.dir} and are kept ${process.env.BACKUP_KEEP_DAYS || 14} days. Copy them off the server too.`); }
+const app = createApp(db, { backups });
 // Behind a hosting proxy (Render, Railway, nginx), trust it so per-address limits see the real visitor address.
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`GRM running at http://localhost:${port}`);
   if (process.env.DEMO_MODE === 'true') console.log('Demo mode is on: the sign-in page offers one-click sample accounts.');
+});
+
+// On a restart or redeploy, finish requests in progress and close the database cleanly.
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+  console.log(`${sig} received: shutting down.`);
+  server.close(() => { try { db.close(); } catch {} process.exit(0); });
+  setTimeout(() => process.exit(0), 8000).unref();
 });

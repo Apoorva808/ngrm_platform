@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Parent or guardian consent · GRM</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<main id="main" tabindex="-1">
+<div class="container stack" style="max-width:46rem;padding-block:1.5rem">
+  <h1 style="font-size:1.5rem;margin:0">Parent or guardian consent</h1>
+  <div id="state"><p class="muted">Opening the request…</p></div>
+  <form class="card" id="gForm" hidden novalidate style="display:grid;gap:0.9rem">
+    <p style="margin:0" id="intro"></p>
+    <p class="small muted" style="margin:0">GRM, the Graduate Readiness Mission, shows college students how ready they are for work and helps them plan each semester. Their college mentor confirms what they enter. Employers never see a student’s name or score unless the student agrees. Read the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a> for what is stored, who sees it and how to take it back.</p>
+    <fieldset style="display:grid;gap:0.55rem"><legend><b>Which uses do you allow?</b> <span class="small muted" style="font-weight:400">Nothing is ticked for you. The first is needed for GRM to work at all.</span></legend><div id="purposes" style="display:grid;gap:0.55rem"></div></fieldset>
+    <fieldset style="display:grid;gap:0.55rem"><legend><b>Your declaration</b></legend>
+      <label class="check"><input type="checkbox" id="dAdult"> <span>I am 18 years of age or older.</span></label>
+      <label class="check"><input type="checkbox" id="dGuardian"> <span id="dGuardianText">I am this student’s parent or lawful guardian.</span></label>
+    </fieldset>
+    <div class="field"><label for="gName">Your full name (this is your signature)</label><input type="text" id="gName" autocomplete="name"></div>
+    <p class="small" id="err" role="alert" style="color:var(--danger)" hidden></p>
+    <div style="display:flex;gap:0.6rem;flex-wrap:wrap"><button class="btn btn-primary" type="submit" id="saveBtn">Give my consent</button></div>
+  </form>
+  <section class="card" id="withdrawCard" hidden aria-labelledby="wTitle" style="display:grid;gap:0.6rem">
+    <h2 id="wTitle" style="margin:0;font-size:1.1rem">Withdraw consent</h2>
+    <p class="small muted" style="margin:0">This stops every use above from now on. The student will not be able to use GRM until you, or the student once they turn 18, agree again.</p>
+    <div id="wStep"><button class="btn btn-secondary" type="button" id="wBtn">Withdraw all consent</button></div>
+  </section>
+</div>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var N = NGRM, $ = N.$, $$ = N.$$, esc = N.esc, token = null, data = null;
+  // The link carries its token after "#", so it is never sent to the server in the address. Take it, then clear it from the address bar.
+  var m = /[#&]t=([A-Za-z0-9_-]{20,100})/.exec(location.hash);
+  if (m) { token = m[1]; try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+  function fail(msg) { $('#state').innerHTML = '<div class="error-box">' + esc(msg) + '</div>'; $('#gForm').hidden = true; $('#withdrawCard').hidden = true; }
+  function render() {
+    var first = data.student.name.split(' ')[0];
+    $('#intro').innerHTML = '<b>' + esc(data.student.name) + '</b>' + (data.student.college ? ' at ' + esc(data.student.college) : '') + ' has named you, ' + esc(data.guardian.name) + (data.guardian.relationship ? ' (' + esc(data.guardian.relationship) + ')' : '') + ', as their parent or guardian. Because ' + esc(first) + ' is under 18, the Digital Personal Data Protection Act needs your consent before GRM stores anything about them.';
+    $('#dGuardianText').textContent = 'I am ' + data.student.name + '’s parent or lawful guardian.';
+    $('#purposes').innerHTML = data.purposes.map(function (p) {
+      var on = data.status === 'confirmed' ? p.allowed : false;
+      return '<label class="check"><input type="checkbox" data-k="' + p.key + '"' + (on ? ' checked' : '') + '> <span>' + esc(p.text) + (p.key === 'profile' ? ' <b>(needed)</b>' : '') + ' <span class="small muted">' + (p.studentChose ? esc(first) + ' asked for this.' : esc(first) + ' did not ask for this.') + '</span></span></label>';
+    }).join('');
+    if (data.status === 'confirmed') {
+      $('#state').innerHTML = '<div class="note success">You have given consent. You can change your choices below, or withdraw.</div>';
+      $('#saveBtn').textContent = 'Save my changes'; $('#withdrawCard').hidden = false; $('#gName').value = data.guardian.name;
+    } else $('#state').innerHTML = '';
+    $('#gForm').hidden = false;
+  }
+  N.boot('guardian').then(function () {
+    if (!token) return fail('This page needs the link the student sent you. Open that link again, or ask them for a new one.');
+    N.api('POST', '/api/guardian/lookup', { token: token }).then(function (d) { data = d; render(); }).catch(function (x) { fail(x.message); });
+  });
+  $('#gForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var purposes = {}, err = $('#err'); $$('[data-k]').forEach(function (c) { purposes[c.dataset.k] = c.checked; });
+    if (!$('#dAdult').checked || !$('#dGuardian').checked) { err.hidden = false; err.textContent = 'Please tick both statements in your declaration.'; return; }
+    if ($('#gName').value.trim().length < 2) { err.hidden = false; err.textContent = 'Type your full name as your signature.'; $('#gName').focus(); return; }
+    N.api('POST', '/api/guardian/confirm', { token: token, purposes: purposes, declareAdult: true, declareGuardian: true, guardianName: $('#gName').value })
+      .then(function (r) {
+        err.hidden = true; data.status = 'confirmed'; data.guardian.name = $('#gName').value.trim();
+        data.purposes.forEach(function (p) { p.allowed = r.allowed.indexOf(p.key) >= 0; });
+        render();
+        $('#state').innerHTML = '<div class="note success" role="status">' + (r.allowed.indexOf('profile') >= 0 ? 'Thank you. Your consent is recorded, and ' + esc(data.student.name.split(' ')[0]) + ' can start using GRM.' : 'Your answer is recorded. Without the first use, GRM will not store anything about ' + esc(data.student.name.split(' ')[0]) + '.') + ' Keep this link if you want to change your choices later; it works for a year.</div>';
+        window.scrollTo(0, 0);
+      })
+      .catch(function (x) { err.hidden = false; err.textContent = x.message; });
+  });
+  $('#wBtn').addEventListener('click', function () {
+    // A confirmation step inside the page, not a browser pop-up.
+    $('#wStep').innerHTML = '<p class="small" style="margin:0 0 0.5rem"><b>Are you sure?</b> This cannot be undone with this link.</p><div style="display:flex;gap:0.5rem;flex-wrap:wrap"><button class="btn btn-danger" type="button" id="wYes">Yes, withdraw</button><button class="btn btn-secondary" type="button" id="wNo">Keep my consent</button></div>';
+    $('#wNo').addEventListener('click', function () { $('#wStep').innerHTML = '<button class="btn btn-secondary" type="button" id="wBtn2">Withdraw all consent</button>'; $('#wBtn2').addEventListener('click', function () { $('#wBtn').click(); }); });
+    $('#wYes').addEventListener('click', function () {
+      N.api('POST', '/api/guardian/withdraw', { token: token }).then(function () { $('#gForm').hidden = true; $('#withdrawCard').hidden = true; $('#state').innerHTML = '<div class="note warning" role="status">Consent withdrawn. GRM has stopped using the student’s data. This link no longer works.</div>'; })
+        .catch(function (x) { N.toast(x.message); });
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+# Live pilot on one server: the GRM app behind Caddy, which gets and renews the HTTPS certificate by itself.
+# Start: docker compose up -d   (from this folder, after setup.sh has written .env)
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    user: node
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY: "true"
+      DB_FILE: /data/ngrm.sqlite
+    volumes:
+      - ngrm-data:/data
+    expose:
+      - "3000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+volumes:
+  ngrm-data:
+  caddy-data:
+  caddy-config:

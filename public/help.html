@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Help · GRM</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  .help-nav { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  .help details { border-top: 1px solid var(--border); padding-block: 0.7rem; }
+  .help details:first-of-type { border-top: 0; }
+  .help summary { cursor: pointer; font-weight: 600; }
+  .help details p, .help details ol, .help details ul { margin: 0.5rem 0 0; }
+  .help ol, .help ul { padding-left: 1.2rem; }
+</style>
+</head>
+<body>
+<div class="page-banner"><div class="container">
+  <div><span class="eyebrow">Help</span><h1>How to use GRM</h1>
+  <p class="lead">Short answers for students, mentors, placement cells, employers and parents. If something does not work, tell us at the bottom of this page.</p></div>
+</div></div>
+<main id="main" tabindex="-1">
+<div class="container stack help" style="max-width:52rem;padding-block:1.5rem">
+  <nav class="help-nav" aria-label="Help topics">
+    <a class="btn btn-secondary btn-sm" href="#students">Students</a><a class="btn btn-secondary btn-sm" href="#under18">Under 18</a><a class="btn btn-secondary btn-sm" href="#mentors">Mentors</a>
+    <a class="btn btn-secondary btn-sm" href="#placement">Placement cells</a><a class="btn btn-secondary btn-sm" href="#employers">Employers</a><a class="btn btn-secondary btn-sm" href="#data">Your data</a><a class="btn btn-secondary btn-sm" href="#feedback">Tell us</a>
+  </nav>
+
+  <section class="card" id="students" aria-labelledby="hS"><header><h2 id="hS">Students</h2></header>
+    <details open><summary>How do I start?</summary><ol>
+      <li>Create an account on the <a href="signup.html">sign-up page</a> with your college email and a password, and choose your college.</li>
+      <li>On <a href="readiness-index.html">My score</a>, read the privacy notice and choose what GRM may store. The first box is needed; the rest are optional.</li>
+      <li>Type your programme, year, the job you are aiming for, and rate your skills honestly. Your score appears straight away.</li>
+      <li>Open <a href="student-roadmap.html">My plan</a> and accept the steps you want to take this semester.</li>
+      <li>Add courses, projects and internships on <a href="skill-credentials.html">Evidence &amp; privacy</a>, with a proof file where you have one.</li></ol></details>
+    <details><summary>Why is my score low on day one?</summary><p>What you report about yourself counts at half until your mentor confirms it, and anything you have not answered yet is left out, not guessed. The page shows how much of the formula your score covers. It rises as you add evidence and your mentor checks it.</p></details>
+    <details><summary>Who decides my plan?</summary><p>You do. GRM suggests steps; you accept or decline each one. Your mentor can comment, but cannot override a step you declined.</p></details>
+    <details><summary>Can I get advice from someone working in the job I want?</summary><p>Yes. On My plan, under “Your mentors”, ask for a volunteer mentor. GRM matches you by the role you are aiming for. You can end it at any time.</p></details>
+    <details><summary>Will employers see my score?</summary><p>No. Employers see only rounded totals for a college, never a name or a score. If an employer asks your college for introductions, you choose whether you are interested.</p></details>
+    <details><summary>I forgot my password.</summary><p>On the <a href="login.html">sign-in page</a>, type your email and use “Forgot it?”. If no email link is offered there, ask your college mentor or the GRM team to reset it.</p></details>
+  </section>
+
+  <section class="card" id="under18" aria-labelledby="hU"><header><h2 id="hU">Students under 18, and their parents</h2></header>
+    <details open><summary>Why does my parent or guardian need to agree?</summary><p>India’s Digital Personal Data Protection Act needs a parent or guardian’s consent before anyone stores a person’s data if they are under 18. Until they confirm, GRM stores nothing about you beyond your account.</p></details>
+    <details><summary>How does my parent or guardian confirm?</summary><ol>
+      <li>On My score, answer “No, I am under 18”, choose what GRM may store, and add your parent or guardian’s name and how they are related to you (and their email, if you like).</li>
+      <li>Send them the link GRM gives you, on WhatsApp, SMS or email. It works for 14 days.</li>
+      <li>They open it, read what GRM stores, say yes or no to each use, and confirm they are an adult and your parent or guardian.</li>
+      <li>Come back to My score and start.</li></ol>
+      <p>They would rather sign on paper? Print the <a href="guardian-form.html">paper form</a>; give the signed form to your college mentor, who records it.</p></details>
+    <details><summary>For parents: can I change my mind?</summary><p>Yes, at any time. Open the same link again (it works for a year) to change your choices or withdraw. You can also write to the privacy contact on the <a href="privacy.html">privacy notice</a>.</p></details>
+  </section>
+
+  <section class="card" id="mentors" aria-labelledby="hM"><header><h2 id="hM">Faculty and volunteer mentors</h2></header>
+    <details open><summary>What do I do each week?</summary><ul>
+      <li>Open the <a href="mentor-dashboard.html">Mentor dashboard</a>. The review queue lists what your students added: open each proof file and verify it, or ask for proof.</li>
+      <li>Comment on or approve the plan steps your students accepted.</li>
+      <li>Record assessment results and your judgement of their skills. A faculty mentor also confirms CGPA or Class 12 marks against college records.</li></ul>
+      <p>Students are never kept waiting: what they enter counts at half until you confirm it.</p></details>
+    <details><summary>A student under 18 is waiting for a guardian.</summary><p>They appear at the top of your dashboard. If their parent or guardian signed the <a href="guardian-form.html">paper form</a>, record it there and keep the form with the college.</p></details>
+    <details><summary>How do I get a certificate for my hours?</summary><p>Log each session under “My mentoring hours”. After an hour or more, make a certificate. Anyone can check it on the <a href="certificate.html">certificate page</a> with its code. It never names your students.</p></details>
+  </section>
+
+  <section class="card" id="placement" aria-labelledby="hP"><header><h2 id="hP">College placement cells</h2></header>
+    <details open><summary>What can I see?</summary><p>Readiness by programme, where the cohort is weakest, and this week’s activity, all rounded, with groups under 5 hidden. You see a student’s name only when they say they are interested in an employer’s introduction request.</p></details>
+    <details><summary>Some students have no mentor.</summary><p>Under “Mentors at your college”, share them among your mentors with one button. New students are given the mentor with the fewest students.</p></details>
+  </section>
+
+  <section class="card" id="employers" aria-labelledby="hE"><header><h2 id="hE">Employers</h2></header>
+    <details open><summary>What does GRM show me?</summary><p>How many students at each college have verified skills for a role, rounded, and which skills are scarce. Post what you need, and colleges see it. To meet students, send an introduction request; students who are interested are put in touch by their college.</p></details>
+  </section>
+
+  <section class="card" id="data" aria-labelledby="hD"><header><h2 id="hD">Your data</h2></header>
+    <details open><summary>Can I download or delete my data?</summary><p>Yes. On <a href="skill-credentials.html">Evidence &amp; privacy</a>, download everything GRM holds about you, or delete your account. You can withdraw any consent there too; that use stops from then on.</p></details>
+    <details><summary>Where is my data kept?</summary><p>See the <a href="privacy.html">privacy notice</a>: what is collected, who sees it, how long it is kept, and whom to write to.</p></details>
+  </section>
+
+  <section class="card" id="feedback" aria-labelledby="hF"><header><h2 id="hF">Tell us about a problem, a question or an idea</h2></header>
+    <div id="fbBox"></div>
+  </section>
+</div>
+</main>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var N = NGRM, $ = N.$, esc = N.esc;
+  N.boot('help').then(function (ctx) {
+    var op = ctx.meta.operator || {};
+    if (!ctx.me) { $('#fbBox').innerHTML = '<p class="muted" style="margin:0"><a href="login.html?next=help.html">Sign in</a> to send us a message from here' + (op.contact ? ', or write to <a href="mailto:' + esc(op.contact) + '">' + esc(op.contact) + '</a>' : '') + '.</p>'; return; }
+    var from = (/[?&]from=([a-z0-9.-]+)/i.exec(location.search) || [])[1] || '';
+    $('#fbBox').innerHTML = '<form id="fbForm" novalidate style="display:grid;gap:0.75rem">' +
+      '<fieldset><legend class="small">What is it?</legend><div style="display:flex;gap:1.25rem;flex-wrap:wrap"><label class="check"><input type="radio" name="fbk" value="problem" checked> Something is not working</label><label class="check"><input type="radio" name="fbk" value="question"> A question</label><label class="check"><input type="radio" name="fbk" value="idea"> An idea</label></div></fieldset>' +
+      '<div class="field"><label for="fbMsg">Tell us what happened, or what you would like</label><textarea id="fbMsg" rows="4" maxlength="2000"></textarea><span class="small muted">The GRM team reads every message. Please do not include anyone else’s personal details.</span></div>' +
+      '<p class="small" id="fbErr" role="alert" style="color:var(--danger)" hidden></p><div><button class="btn btn-primary" type="submit">Send</button></div></form>';
+    $('#fbForm').addEventListener('submit', function (e) {
+      e.preventDefault(); var err = $('#fbErr');
+      N.api('POST', '/api/feedback', { kind: document.querySelector('input[name=fbk]:checked').value, message: $('#fbMsg').value, page: from })
+        .then(function () { $('#fbBox').innerHTML = '<div class="note success" role="status">Thank you. Your message has reached the GRM team.</div>'; })
+        .catch(function (x) { err.hidden = false; err.textContent = x.message; });
+    });
+  });
+})();
+</script>
+</body>
+</html>

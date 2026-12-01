@@ -337,3 +337,49 @@ CREATE TABLE IF NOT EXISTS programme_roles (
   position        INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (institution_id, programme, role_key)
 );
+
+-- Verifiable guardian consent for students under 18 (DPDP Act s.9, DPDP Rules 2025 rule 10).
+-- A parent or guardian confirms through a one-time link (emailed, or shared by the student), declaring that they are an
+-- adult and the student's parent or lawful guardian; or the college records a signed paper form. Until a guardian
+-- confirms, none of an under-18 student's consents take effect. Tokens are stored only as hashes.
+CREATE TABLE IF NOT EXISTS guardian_consents (
+  id              INTEGER PRIMARY KEY,
+  student_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  guardian_name   TEXT NOT NULL,
+  guardian_email  TEXT,
+  relationship    TEXT,
+  method          TEXT NOT NULL CHECK (method IN ('link','paper')),
+  token_hash      TEXT UNIQUE,
+  expires_at      INTEGER,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','withdrawn','replaced')),
+  purposes_json   TEXT,
+  declared_adult  INTEGER NOT NULL DEFAULT 0,
+  recorded_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  confirmed_at    TEXT,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS guardian_student ON guardian_consents(student_id, status, id);
+
+-- One-time links to choose a password: an invitation for someone an admin added, or a reset the person asked for.
+-- Sent only when an email provider is set up. Stored only as hashes; one use each.
+CREATE TABLE IF NOT EXISTS password_links (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose     TEXT NOT NULL CHECK (purpose IN ('invite','reset')),
+  expires_at  INTEGER NOT NULL,
+  used_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS password_links_user ON password_links(user_id, created_at);
+
+-- Problems, questions and ideas sent from the Help page during the pilot. Read by admins.
+CREATE TABLE IF NOT EXISTS feedback (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  role        TEXT,
+  kind        TEXT NOT NULL CHECK (kind IN ('problem','question','idea')),
+  page        TEXT,
+  message     TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','done')),
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
