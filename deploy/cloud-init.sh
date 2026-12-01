@@ -5,16 +5,16 @@
 # HTTPS starts on its own once the DNS has reached the server (usually minutes, sometimes a few hours).
 # Progress is written to /var/log/grm-setup.log on the server.
 
-export DOMAIN="graduatereadinessmission.in"   # the web address, without https://
+export DOMAIN="graduatereadinessmission.com"   # the web address, without https://
 export ORG_NAME="Navdrishti"              # who runs the pilot, shown on the privacy notice
-export PRIVACY_CONTACT="privacy@graduatereadinessmission.in"   # email students can write to about their data (set up forwarding to your inbox)
+export PRIVACY_CONTACT="privacy@graduatereadinessmission.com"   # email students can write to about their data (set up forwarding to your inbox)
 export ADMIN_EMAIL="you@example.in"       # becomes the first admin account
 export ADMIN_NAME="Your Name"
 export ADMIN_PASSWORD="choose a temporary passphrase"  # for your first sign-in only; you must change it then
 export SIGNUP_DOMAINS=""                  # e.g. "college1.edu.in,college2.ac.in"; empty allows any email
 
 # Email, optional now; it can be added later in deploy/.env. Fill MAIL_FROM and one key.
-export MAIL_FROM="no-reply@graduatereadinessmission.in"   # the domain must be verified with the email provider first; leave the keys empty until then
+export MAIL_FROM="no-reply@graduatereadinessmission.com"   # the domain must be verified with the email provider first; leave the keys empty until then
 export BREVO_API_KEY=""
 export RESEND_API_KEY=""
 
