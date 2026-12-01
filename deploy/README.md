@@ -17,6 +17,11 @@ or E2E Networks. Check each provider's current price before you choose.
   records to add). Email sends guardians their consent link, invitations to people you add, and forgotten-password links.
   Without it, those links are shown on screen to be shared by hand.
 
+
+## Easiest: no SSH, set it up while creating the server
+
+Most providers (DigitalOcean, AWS Lightsail, Azure, Google Cloud, E2E Networks) have a "User data", "cloud-init" or "startup script" box on the page where you create a server. Open `deploy/cloud-init.sh`, fill in the lines at the top (domain, your name and email, a temporary password for your first sign-in, and the email key if you have it), and paste the whole file into that box. Choose Ubuntu 24.04 and a data centre in India (DigitalOcean Bangalore, or Mumbai at the others). The server installs everything by itself. Then add an A record for your domain pointing at the server's IP. Once the DNS reaches it, open `https://your-domain` and sign in with the temporary password; you will be asked to choose your own. If something does not start, the log is `/var/log/grm-setup.log` on the server.
+
 ## 2. Set it up (about 10 minutes)
 
 Connect to the server, then:

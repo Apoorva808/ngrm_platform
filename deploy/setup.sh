@@ -12,16 +12,18 @@ fi
 if [ -f .env ]; then
   echo "deploy/.env already exists. To start again, move it away first. Starting the existing setup…"
 else
+  # Answers already given as settings (for example by deploy/cloud-init.sh, with no one at a keyboard) are used as they are.
   ask() { local v; read -r -p "$1: " v; while [ -z "$v" ]; do read -r -p "$1 (needed): " v; done; printf '%s' "$v"; }
   echo "Answer a few questions. They go into deploy/.env on this server only."
-  DOMAIN=$(ask "Web address for the pilot, without https:// (its DNS must already point at this server), e.g. pilot.navdrishti.in")
-  ORG_NAME=$(ask "Who runs the pilot (shown on the privacy notice), e.g. NAVDRISHTI")
-  PRIVACY_CONTACT=$(ask "Email students can write to about their data")
-  ADMIN_EMAIL=$(ask "Your email (becomes the first admin account)")
-  ADMIN_NAME=$(ask "Your full name")
-  read -r -p "Student email domains allowed to sign up, comma-separated (leave empty to allow any): " SIGNUP_DOMAINS
-  ADMIN_PASSWORD=$(tr -dc 'a-z2-9' </dev/urandom | head -c 16)
-  SESSION_SECRET=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 64)
+  DOMAIN=${DOMAIN:-}; ORG_NAME=${ORG_NAME:-}; PRIVACY_CONTACT=${PRIVACY_CONTACT:-}; ADMIN_EMAIL=${ADMIN_EMAIL:-}; ADMIN_NAME=${ADMIN_NAME:-}
+  [ -n "$DOMAIN" ] || DOMAIN=$(ask "Web address for the pilot, without https:// (its DNS must already point at this server), e.g. pilot.navdrishti.in")
+  [ -n "$ORG_NAME" ] || ORG_NAME=$(ask "Who runs the pilot (shown on the privacy notice), e.g. NAVDRISHTI")
+  [ -n "$PRIVACY_CONTACT" ] || PRIVACY_CONTACT=$(ask "Email students can write to about their data")
+  [ -n "$ADMIN_EMAIL" ] || ADMIN_EMAIL=$(ask "Your email (becomes the first admin account)")
+  [ -n "$ADMIN_NAME" ] || ADMIN_NAME=$(ask "Your full name")
+  if [ -z "${SIGNUP_DOMAINS+x}" ]; then read -r -p "Student email domains allowed to sign up, comma-separated (leave empty to allow any): " SIGNUP_DOMAINS; fi
+  ADMIN_PASSWORD=${ADMIN_PASSWORD:-$(openssl rand -hex 8)}
+  SESSION_SECRET=$(openssl rand -hex 32)
   umask 077
   cat > .env <<ENV
 DOMAIN=$DOMAIN
@@ -37,6 +39,9 @@ SIGNUP=on
 SIGNUP_DOMAINS=$SIGNUP_DOMAINS
 BACKUP_KEEP_DAYS=14
 # Email (needed for guardian emails, invitations and forgotten passwords). Fill in one provider, then: docker compose up -d
+${MAIL_FROM:+MAIL_FROM=$MAIL_FROM}
+${BREVO_API_KEY:+BREVO_API_KEY=$BREVO_API_KEY}
+${RESEND_API_KEY:+RESEND_API_KEY=$RESEND_API_KEY}
 # MAIL_FROM=no-reply@$DOMAIN
 # BREVO_API_KEY=
 # RESEND_API_KEY=

@@ -1,0 +1,34 @@
+#!/bin/bash
+# Sets up the GRM pilot by itself on a new Ubuntu 22.04 or 24.04 server, with no SSH needed.
+# Paste this whole file into the "User data" (also called "cloud-init" or "startup script") box when you
+# create the server, after filling in the six lines below. Then point your domain's DNS at the server's IP.
+# HTTPS starts on its own once the DNS has reached the server (usually minutes, sometimes a few hours).
+# Progress is written to /var/log/grm-setup.log on the server.
+
+export DOMAIN="pilot.example.in"          # the web address, without https://
+export ORG_NAME="Navdrishti"              # who runs the pilot, shown on the privacy notice
+export PRIVACY_CONTACT="privacy@example.in"   # email students can write to about their data
+export ADMIN_EMAIL="you@example.in"       # becomes the first admin account
+export ADMIN_NAME="Your Name"
+export ADMIN_PASSWORD="choose a temporary passphrase"  # for your first sign-in only; you must change it then
+export SIGNUP_DOMAINS=""                  # e.g. "college1.edu.in,college2.ac.in"; empty allows any email
+
+# Email, optional now; it can be added later in deploy/.env. Fill MAIL_FROM and one key.
+export MAIL_FROM=""                       # e.g. no-reply@pilot.example.in (the domain must be verified with the provider)
+export BREVO_API_KEY=""
+export RESEND_API_KEY=""
+
+touch /var/log/grm-setup.log && chmod 600 /var/log/grm-setup.log
+exec >>/var/log/grm-setup.log 2>&1
+set -euxo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y && apt-get install -y git curl
+# A small swap file, so the build does not run out of memory on a 1 GB server.
+if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
+ufw allow 22/tcp || true; ufw allow 80/tcp || true; ufw allow 443/tcp || true
+[ -d /opt/grm ] || git clone https://github.com/Apoorva808/ngrm_platform /opt/grm
+cd /opt/grm
+bash deploy/setup.sh </dev/null
+# Daily: update the operating system's security patches automatically.
+apt-get install -y unattended-upgrades && dpkg-reconfigure -f noninteractive unattended-upgrades || true
+echo "GRM setup finished $(date)"
