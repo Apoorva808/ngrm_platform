@@ -41,6 +41,7 @@ function createApp(db, opts = {}) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'same-origin',
       'X-Frame-Options': 'DENY',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     });
     // Personal data is never kept in the browser cache, so the back button cannot show it after sign-out.
@@ -860,7 +861,7 @@ function createApp(db, opts = {}) {
       const c = hasConsent(u.id, 'profile') ? computeFor(u.id) : null;
       if (!c) lines.push(hasConsent(u.id, 'profile') ? 'Type your programme, year and aspired role on My score to begin. Nothing is filled in for you.' : 'Start by choosing what GRM may store.');
       else {
-        lines.push(`${D.programme(c.p.prog).label}, aiming for ${D.ROLES[c.p.role].label} · ${D.pathNote(c.p).label.toLowerCase()} · score ${c.result.index.toFixed(1)}`);
+        lines.push(`${D.programme(c.p.prog).label}, aiming for ${D.ROLES[c.p.role].label} · ${D.pathNote(c.p).label.toLowerCase()} · score ${c.result.index.toFixed(1)}.`);
         const half = []; if (c.result.flags.cgpaUnconfirmed) half.push(c.result.flags.marksFrom === 'class12' ? 'your Class 12 marks' : 'your CGPA'); const rated = c.p.skills.filter((_, i) => c.p.skillsRated[i] && !c.p.skillsVerified[i]).length; if (rated) half.push(plural(rated, 'role skill', 'role skills'));
         if (c.result.flags.transversalUnassessed) half.push(plural(c.result.flags.transversalUnassessed, 'transversal skill', 'transversal skills'));
         const pend = n("SELECT COUNT(*) AS n FROM evidence WHERE user_id = ? AND status = 'pending'", u.id); if (pend) half.push(plural(pend, 'evidence item', 'evidence items'));

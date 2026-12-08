@@ -268,6 +268,11 @@ input[type="file"] { max-width: 100%; min-width: 0; width: 100%; font-size: 0.9r
 
 .for-you { background: var(--accent-light); border-bottom: 1px solid var(--accent-border); font-size: 0.92rem; }
 .for-you .container { padding-block: 0.55rem; }
+.for-you p { margin: 0; }
+.for-you details { margin-top: 0.25rem; }
+.for-you summary { cursor: pointer; font-weight: 600; color: var(--accent); width: fit-content; padding-block: 0.2rem; }
+.for-you ul { margin: 0.25rem 0 0; padding-left: 1.2rem; }
+.for-you li + li { margin-top: 0.15rem; }
 
 .rec .built { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .rec .built .chip { font-size: 0.78rem; font-weight: 500; white-space: normal; text-align: left; }

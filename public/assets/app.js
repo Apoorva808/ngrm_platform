@@ -119,7 +119,10 @@
           api('GET', '/api/me/today').then(function (t) {
             var main = document.getElementById('main'); if (!main || !t.lines.length) return;
             var d = document.querySelector('.for-you'); if (!d) { d = document.createElement('div'); d.className = 'for-you'; d.setAttribute('role', 'status'); main.parentNode.insertBefore(d, main); }
-            d.innerHTML = '<div class="container"><b>Hello, ' + esc(t.first) + '.</b> ' + t.lines.map(esc).join(' ') + '</div>';
+            // The first line always shows; the rest folds away on phones so the page itself starts on the first screen.
+            var rest = t.lines.slice(1), wide = window.matchMedia && window.matchMedia('(min-width: 900px)').matches;
+            d.innerHTML = '<div class="container"><p><b>Hello, ' + esc(t.first) + '.</b> ' + esc(t.lines[0]) + '</p>' +
+              (rest.length ? '<details' + (wide ? ' open' : '') + '><summary>What is waiting for you (' + rest.length + ')</summary><ul>' + rest.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul></details>' : '') + '</div>';
           }).catch(function () {});
         };
         window.NGRM.today();
