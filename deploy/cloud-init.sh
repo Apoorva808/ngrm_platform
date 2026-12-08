@@ -1,5 +1,6 @@
 #!/bin/bash
 # Sets up the GRM pilot by itself on a new Ubuntu 22.04 or 24.04 server, with no SSH needed.
+# Works on DigitalOcean, AWS, Azure, Google Cloud and Oracle Cloud (including its Always Free Arm machines).
 # Paste this whole file into the "User data" (also called "cloud-init" or "startup script") box when you
 # create the server, after filling in the six lines below. Then point your domain's DNS at the server's IP.
 # HTTPS starts on its own once the DNS has reached the server (usually minutes, sometimes a few hours).
@@ -26,6 +27,13 @@ apt-get update -y && apt-get install -y git curl
 # A small swap file, so the build does not run out of memory on a 1 GB server.
 if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
 ufw allow 22/tcp || true; ufw allow 80/tcp || true; ufw allow 443/tcp || true
+# Oracle Cloud's Ubuntu images block everything but SSH with iptables; open the web ports before that block and keep it after a restart.
+if iptables -L INPUT --line-numbers -n | grep -q REJECT; then
+  n=$(iptables -L INPUT --line-numbers -n | awk '/REJECT/{print $1; exit}')
+  iptables -I INPUT "$n" -p tcp --dport 443 -j ACCEPT
+  iptables -I INPUT "$n" -p tcp --dport 80 -j ACCEPT
+  netfilter-persistent save || true
+fi
 [ -d /opt/grm ] || git clone https://github.com/Apoorva808/ngrm_platform /opt/grm
 cd /opt/grm
 bash deploy/setup.sh </dev/null
