@@ -1611,3 +1611,22 @@ test('passwords: a long passphrase may contain a common word; short variations o
     assert.equal(r.status === 200, ok, pw + ': ' + JSON.stringify(r.body));
   }
 });
+
+test('a demo sign-in still works on a fresh copy of the server, and only for sample accounts in demo mode', async () => {
+  const c = client(); const r = await c('POST', '/api/auth/demo', { email: 'ananya@demo.grm.in' }); assert.equal(r.status, 200);
+  // Read the cookie the first server set, then ask a second server with its own fresh database.
+  const res = await fetch(base + '/api/auth/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'kavya@demo.grm.in' }) });
+  const token = decodeURIComponent(res.headers.get('set-cookie').split(';')[0].split('=').slice(1).join('='));
+  assert.match(token, /^demo\./);
+  const startFresh = async (opts) => { const d = open(':memory:'); seed(d); const s = createApp(d, { sendCode: () => {}, uploadDir: uploads, ...opts }).listen(0); await new Promise((ok) => s.once('listening', ok)); return s; };
+  const ask = (s, tok) => fetch('http://localhost:' + s.address().port + '/api/me', { headers: { cookie: 'ngrm_session=' + encodeURIComponent(tok) } }).then((x) => x.json());
+  const fresh = await startFresh({ demoMode: true });
+  try {
+    assert.equal((await ask(fresh, token)).user.email, 'kavya@demo.grm.in');
+    const [p, e, x, sig] = token.split('.');
+    const forged = [p, Buffer.from('admin@demo.grm.in').toString('base64url'), x, sig].join('.');
+    assert.equal((await ask(fresh, forged)).user, null);
+  } finally { fresh.close(); }
+  const live = await startFresh({ demoMode: false });
+  try { assert.equal((await ask(live, token)).user, null); } finally { live.close(); }
+});

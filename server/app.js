@@ -26,7 +26,7 @@ function createApp(db, opts = {}) {
   const uploadDir = opts.uploadDir || process.env.UPLOAD_DIR || path.join(path.dirname(process.env.DB_FILE || path.join(__dirname, '..', 'data', 'ngrm.sqlite')), 'uploads');
   const FILE_TYPES = { 'application/pdf': ['pdf', (b) => b.subarray(0, 5).toString() === '%PDF-'], 'image/png': ['png', (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))], 'image/jpeg': ['jpg', (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff] };
   const dropFile = (p) => { if (p) fs.rm(path.join(uploadDir, path.basename(p)), { force: true }, () => {}); };
-  const auth = makeAuth(h, { audit, sendCode });
+  const auth = makeAuth(h, { audit, sendCode, demoMode });
   const feeds = opts.feeds || makeFeeds(h);
   // The AI first look at proof files. Tests pass their own; in the browser demo it is switched off.
   const proofChecker = opts.proofChecker || ai.checkProof;
@@ -665,7 +665,7 @@ function createApp(db, opts = {}) {
     if (!demoMode) return fail(res, 404, 'Not available.');
     const u = h.get("SELECT * FROM users WHERE email = ? AND email LIKE '%@demo.grm.in'", String(req.body?.email || ''));
     if (!u) return fail(res, 400, 'Unknown demo account.');
-    setCookie(res, auth.startSession(u.id)); res.json({ user: { id: u.id, name: u.name, role: u.role } });
+    setCookie(res, auth.startDemoSession(u)); res.json({ user: { id: u.id, name: u.name, role: u.role } });
   });
   app.post('/api/auth/sign-out', (req, res) => { auth.endSession(req.token); res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });
   app.get('/api/me', (req, res) => {

@@ -288,4 +288,6 @@ The repository includes a `Dockerfile` and a Render blueprint (`render.yaml`).
 2. On render.com choose New > Web Service, pick the repository, choose the Free instance type, and add `DEMO_MODE=true`. Data resets whenever the free service sleeps or restarts.
 3. Open the address Render gives you. The sign-in page shows the sample accounts.
 
+**On Vercel.** The project builds from the `Dockerfile` (framework: Container). Set `DEMO_MODE=true`, `BACKUPS=off`, `TRUST_PROXY=true` and a long random `SESSION_SECRET` in the project's environment variables. Vercel can start a fresh copy of the server at any time, and each copy loads the sample data again, so changes made during a demo (a step accepted, evidence added) can disappear between clicks. Sample-account sign-ins carry their own signature, so the person stays signed in when that happens.
+
 This runs in demo mode with sample data. Any host that runs Docker with a persistent volume mounted at `/data` works the same way (Railway, Fly.io, a VPS). Before real students use it, follow "Before real students": production mode and the legal checks.

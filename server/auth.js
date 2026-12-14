@@ -23,7 +23,7 @@ function passwordMatches(stored, pw) {
 }
 const DUMMY = hashPassword('not-a-real-password', '00');              // and five per hour, so codes cannot be guessed by asking again and again
 
-function makeAuth(h, { audit, sendCode }) {
+function makeAuth(h, { audit, sendCode, demoMode = false }) {
   // Limits apply to every email, known or not, so the limit itself reveals nothing.
   function throttle(email) {
     const now = Date.now();
@@ -187,15 +187,43 @@ function makeAuth(h, { audit, sendCode }) {
 
   function endSession(token) { if (token) h.run('DELETE FROM sessions WHERE token_hash = ?', hash(token)); }
 
+  // Demo mode only: a sample-account sign-in carries its own signature, so it still works when a hosting
+  // service starts a fresh copy of the server (with freshly loaded sample data) between two clicks.
+  // Only @demo.grm.in sample accounts can be signed in this way, and only while demo mode is on. Because the
+  // token stands on its own, signing out or changing a password does not end it on other devices: fine for
+  // fictional sample accounts, and one more reason demo mode must be off with real people.
+  const demoSig = (body) => crypto.createHmac('sha256', SECRET()).update('demo-session:' + body).digest('base64url');
+  function startDemoSession(user) {
+    const body = Buffer.from(user.email).toString('base64url') + '.' + (Date.now() + SESSION_TTL_MS);
+    const token = 'demo.' + body + '.' + demoSig(body);
+    h.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+    h.run('INSERT INTO sessions (token_hash, user_id, expires_at, via) VALUES (?, ?, ?, ?)', hash(token), user.id, Date.now() + SESSION_TTL_MS, 'code');
+    audit(user.id, 'auth.signed_in');
+    return token;
+  }
+  function restoreDemoSession(token) {
+    if (!demoMode || typeof token !== 'string' || !token.startsWith('demo.')) return null;
+    const [, emailPart, exp, sig] = token.split('.');
+    if (!emailPart || !exp || !sig) return null;
+    const want = Buffer.from(demoSig(emailPart + '.' + exp)), got = Buffer.from(sig);
+    if (want.length !== got.length || !crypto.timingSafeEqual(want, got) || Number(exp) < Date.now()) return null;
+    const email = Buffer.from(emailPart, 'base64url').toString();
+    if (!/@demo\.grm\.in$/.test(email)) return null;
+    const u = h.get('SELECT id FROM users WHERE email = ?', email);
+    if (!u) return null;
+    h.run('INSERT OR REPLACE INTO sessions (token_hash, user_id, expires_at, via) VALUES (?, ?, ?, ?)', hash(token), u.id, Number(exp), 'code');
+    return h.get('SELECT user_id, expires_at, via FROM sessions WHERE token_hash = ?', hash(token));
+  }
+
   function userFromToken(token) {
     if (!token) return null;
-    const s = h.get('SELECT user_id, expires_at, via FROM sessions WHERE token_hash = ?', hash(token));
+    const s = h.get('SELECT user_id, expires_at, via FROM sessions WHERE token_hash = ?', hash(token)) || restoreDemoSession(token);
     if (!s || s.expires_at < Date.now()) return null;
     const u = h.get('SELECT id, email, name, role, institution_id, employer_id FROM users WHERE id = ?', s.user_id);
     return u ? { ...u, via: s.via, mustChange: mustChange(u.id) } : null;
   }
 
-  return { requestCode, verifyCode, startSession, endSession, userFromToken, signInWithPassword, setPassword, checkPassword, hasPassword, passwordProblem, signUpStart, signUpVerify, signUpDirect, setTempPassword, mustChange, createFromSignup, waitingWith, SESSION_TTL_MS };
+  return { requestCode, verifyCode, startSession, startDemoSession, endSession, userFromToken, signInWithPassword, setPassword, checkPassword, hasPassword, passwordProblem, signUpStart, signUpVerify, signUpDirect, setTempPassword, mustChange, createFromSignup, waitingWith, SESSION_TTL_MS };
 }
 
 function readCookie(req, name) {
