@@ -107,9 +107,8 @@
     var items = data.items, R = meta.roles[data.role];
     var progL = (meta.programmes.filter(function (p) { return p.id === data.programme; })[0] || {}).label || '';
     if (data.path) { $('#pathNote').hidden = false; $('#pathNote').innerHTML = '<span><b>' + esc(progL) + ' → ' + esc(R.label) + ' · ' + esc(data.path.label) + '.</b> ' + esc(data.path.text) + '</span>'; }
-    var scored = items.filter(function (x) { return !x.always; });
-    var acc = scored.filter(function (x) { return x.student === 'accepted'; });
-    $('#stNow').textContent = N.f1(data.score.index); $('#stProj').textContent = N.f1(data.projected); $('#stAcc').textContent = acc.length + ' of ' + scored.length;
+    var acc = items.filter(function (x) { return x.student === 'accepted'; });
+    $('#stNow').textContent = N.f1(data.score.index); $('#stProj').textContent = N.f1(data.projected); $('#stAcc').textContent = acc.length + ' of ' + items.length;
     $('#recs').innerHTML = items.length ? items.map(function (x) {
       var F = meta.factors.filter(function (f) { return f.k === x.factor; })[0], slot = meta.slots.filter(function (s) { return s.id === x.slot; })[0];
       if (x.student === 'declined') return '<article class="rec declined"><div class="top"><b>' + esc(x.title) + '</b><span class="chip">Not for me</span></div><p class="small muted">You turned this down. No reason needed, and nobody can override it. <button class="btn-link" type="button" data-act="undo" data-id="' + x.id + '">Undo</button></p></article>';
