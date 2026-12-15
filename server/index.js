@@ -45,7 +45,13 @@ const port = Number(process.env.PORT) || 3000;
 // Daily backups beside the database, unless BACKUPS=off (for example when the host already snapshots the disk hourly).
 const backups = process.env.BACKUPS === 'off' ? null : require('./backup').makeBackups(db);
 if (backups) { backups.schedule(); console.log(`Daily backups go to ${backups.dir} and are kept ${process.env.BACKUP_KEEP_DAYS || 14} days. Copy them off the server too.`); }
-const app = createApp(db, { backups });
+// On hosts that run several copies of the server at once (Vercel), DEMO_SANDBOX=true gives each visitor's browser
+// its own copy of the sample data that every server copy can rebuild (see server/sandbox.js).
+let app;
+if (process.env.DEMO_SANDBOX === 'true' && process.env.DEMO_MODE === 'true') {
+  app = require('./sandbox').sandboxApp(db, createApp);
+  console.log('Demo sandbox is on: each visitor gets their own copy of the sample data.');
+} else app = createApp(db, { backups });
 // Behind a hosting proxy (Render, Railway, nginx), trust it so per-address limits see the real visitor address.
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
 const server = app.listen(port, () => {

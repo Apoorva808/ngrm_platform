@@ -29,8 +29,59 @@
     if (key) { inflight[key] = p; var done = function () { delete inflight[key]; }; p.then(done, done); }
     return p;
   }
+  // Demo sandbox (only on hosts that run several copies of the server): this browser keeps the list of
+  // changes it made, so any copy of the server can rebuild this visitor's own sample data.
+  var SBK = 'grmDemoChanges';
+  function sbLoad() { try { var x = JSON.parse(localStorage.getItem(SBK)); if (x && x.id && Array.isArray(x.e)) return x; } catch (e) {} return { id: null, e: [] }; }
+  function sbSave(x) { try { localStorage.setItem(SBK, JSON.stringify(x)); } catch (e) {} }
+  function sbLen(x) { var n = 0; while (x.e[n] != null) n++; return n; }
+  function sbJson(b64) { var t = atob(b64.replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(t.length); for (var i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return JSON.parse(new TextDecoder().decode(a)); }
+  function sbKeep(id, pairs) { var x = sbLoad(); if (x.id !== id) x = { id: id, e: [] }; pairs.forEach(function (p) { x.e[p[0]] = p[1]; }); sbSave(x); }
+  function sbTake(r) {
+    var id = r.headers.get('x-grm-sb'); if (!id) return Promise.resolve();
+    var x = sbLoad(); if (x.id !== id) sbSave({ id: id, e: [] });
+    var add = r.headers.get('x-grm-sb-add'), more = r.headers.get('x-grm-sb-more');
+    if (add) { try { sbKeep(id, sbJson(add)); } catch (e) {} return Promise.resolve(); }
+    if (more == null) return Promise.resolve();
+    return fetch('/api/_sandbox/entries?from=' + encodeURIComponent(more), { credentials: 'same-origin' }).then(function (q) { return q.json(); })
+      .then(function (j) { sbKeep(id, j.entries.map(function (e, i) { return [j.from + i, e]; })); }, function () {});
+  }
+  function sbReplay(have, tries) {
+    var x = sbLoad(), n = sbLen(x);
+    return fetch('/api/_sandbox/replay', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: have, entries: x.e.slice(have, n) }) })
+      .then(function (r) { return r.json().then(function (j) { if (r.status === 409 && tries < 3) return sbReplay(j.have, tries + 1); }); });
+  }
+  // fetch, plus the sandbox bookkeeping. Pages that send files use it too.
+  function b64url(bytes) { var t = ''; for (var i = 0; i < bytes.length; i++) t += String.fromCharCode(bytes[i]); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  // The list of changes, packed small enough to ride along in a request header.
+  function sbPack() {
+    var x = sbLoad(), raw = new TextEncoder().encode(JSON.stringify({ from: 0, entries: x.e.slice(0, sbLen(x)) }));
+    if (typeof CompressionStream === 'undefined') return Promise.resolve({ v: b64url(raw), z: '0' });
+    return new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()
+      .then(function (b) { return { v: b64url(new Uint8Array(b)), z: '1' }; }, function () { return { v: b64url(raw), z: '0' }; });
+  }
+  function sbFetch(url, opts, tries, carry) {
+    opts = opts || {}; tries = tries || 0;
+    var h = {}; Object.keys(opts.headers || {}).forEach(function (k) { h[k] = opts.headers[k]; });
+    h['x-grm-sb-len'] = String(sbLen(sbLoad()));
+    if (carry) { h['x-grm-sb-replay'] = carry.v; h['x-grm-sb-z'] = carry.z; }
+    return fetch(url, Object.assign({}, opts, { credentials: 'same-origin', headers: h })).then(function (r) {
+      if (r.status === 428 && tries < 3) {
+        // This server copy hasn't seen this browser's changes yet: send them with the retry.
+        return r.json().then(function (j) {
+          return sbPack().then(function (p) {
+            if (p.v.length <= 12000) return sbFetch(url, opts, tries + 1, p);
+            return sbReplay(j.have, 0).then(function () { return sbFetch(url, opts, tries + 1); });
+          });
+        });
+      }
+      return sbTake(r).then(function () { return r; });
+    });
+  }
+  // Start the sample data afresh in this browser.
+  function resetDemo() { try { localStorage.removeItem(SBK); } catch (e) {} return fetch('/api/_sandbox/reset', { method: 'POST', credentials: 'same-origin' }).catch(function () {}); }
   function send(method, url, body) {
-    return fetch(url, { method: method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
+    return sbFetch(url, { method: method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (!r.ok) { var e = new Error(j.error || 'Request failed'); e.status = r.status; throw e; }
@@ -392,5 +443,5 @@
   if (window.MutationObserver) new MutationObserver(function () { focusableTables(); }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('DOMContentLoaded', function () { focusableTables(); });
 
-  window.NGRM = { typePick: typePick, typeable: typeable, typedDate: typedDate, matchChoice: matchChoice, near: near, $: $, $$: $$, esc: esc, f1: f1, f0: f0, ordinal: ordinal, bandCls: bandCls, api: api, toast: toast, live: live, boot: boot, consentPanel: consentPanel, guardianWaiting: guardianWaiting, ring: ring, showError: showError, HOME: HOME };
+  window.NGRM = { sbFetch: sbFetch, resetDemo: resetDemo, sandboxOn: function () { return !!sbLoad().id; }, typePick: typePick, typeable: typeable, typedDate: typedDate, matchChoice: matchChoice, near: near, $: $, $$: $$, esc: esc, f1: f1, f0: f0, ordinal: ordinal, bandCls: bandCls, api: api, toast: toast, live: live, boot: boot, consentPanel: consentPanel, guardianWaiting: guardianWaiting, ring: ring, showError: showError, HOME: HOME };
 })();

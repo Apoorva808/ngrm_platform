@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node --no-warnings server/index.js",
     "seed": "node --no-warnings server/seed.js --reset",
-    "test": "node --no-warnings --test test/scoring.test.js test/api.test.js",
+    "test": "node --no-warnings --test test/scoring.test.js test/api.test.js test/sandbox.test.js",
     "walkthrough": "node test/browser/walkthrough.js",
     "day-one": "node test/browser/day-one.js"
   },

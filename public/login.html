@@ -44,6 +44,7 @@
     <header><h2 id="dTitle">Try a sample account</h2><span class="small muted">Demo mode only</span></header>
     <div class="demo-list" id="demoList"></div>
     <p class="small muted" style="margin-top:0.9rem">These accounts and everything in them are fictional. Demo mode must be off in production.</p>
+    <p class="small muted" id="sbNote" hidden>Changes you make here are kept in this browser only; other visitors see the sample data as it was. <button class="btn-link" type="button" id="sbReset">Start again with fresh sample data</button></p>
   </section>
 </div>
 </main>
@@ -70,7 +71,9 @@
     if (ctx.meta.demoMode) N.api('GET', '/api/auth/demo-users').then(function (list) {
       $('#demoCard').hidden = false;
       $('#demoList').innerHTML = list.map(function (u) { return '<button class="btn btn-secondary" type="button" data-email="' + esc(u.email) + '"><span>' + esc(u.name) + '</span><small>' + esc(u.volunteer ? 'Volunteer mentor' : ROLE[u.role]) + '</small></button>'; }).join('');
+      if (N.sandboxOn()) $('#sbNote').hidden = false;
     });
+    $('#sbReset').addEventListener('click', function () { N.resetDemo().then(function () { N.toast('Fresh sample data loaded.'); }); });
   });
   var codes = true;
   function err(m) { var e = $('#err'); e.hidden = !m; e.textContent = m || ''; }
